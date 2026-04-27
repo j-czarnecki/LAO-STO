@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 def plotGammas():
   reader = DataReader(
-    runsPath=os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-BAND-B_magnitude_B_phi_adaptive_broyden_mix"),
+    runsPath=os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-E_Fermi_J_SC_same_signs"),
     matchPattern="RUN_.*",
     sublattices=3,
     subbands=1,
@@ -79,7 +79,7 @@ def plotGammas():
     nAllNeighbours=12,
   )
   plotter = GammaAndFillingPlotter(material="KTO")
-  xKeywords = ("B_magnitude", "B_phi")
+  xKeywords = ("e_fermi", "interaction_energies")
   gammasDf = reader.LoadGammas(xKeywords)
   chargesDf = reader.LoadFilling(xKeywords)
 
@@ -87,13 +87,15 @@ def plotGammas():
     gammasDf,
     chargesDf,
     xKeywords,
-    firstXLabel=r"$|\vec{B}|$ (T)",
+    firstXLabel=r"$\mu$ (meV)",
     plotSecondX=False,
     secondXLabel=r"$n$",
     legendTitle=r"$\mu$ (meV)",
     yUnit=r"($\mu$eV)",
     plotRaw=True,
     continuousColor=True,
+    yTicks=("linear", 5),
+    xTicks=("linear", 4),
   )
 
 
@@ -201,10 +203,10 @@ def analyzeLogs():
 
 def main():
   logger.info("Starting Analyzer")
-  # plotGammas()
+  plotGammas()
   # plotDispersions()
   # plotRealSpaceTransformation()
-  plotRealSpace()
+  # plotRealSpace()
   # addMissingBandNumber()
   # analyzeLogs()
 

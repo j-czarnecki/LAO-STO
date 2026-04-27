@@ -101,6 +101,8 @@ class GammaAndFillingPlotter:
     yUnit: str = "(meV)",
     continuousColor: bool = False,
     plotRaw: bool = False,
+    yTicks: tuple[str, int] = ("", 0),
+    xTicks: tuple[str, int] = ("", 0),
   ):
     """
     Plots a 2D curve of symmetrized Gammas as a function of argument X,
@@ -176,7 +178,7 @@ class GammaAndFillingPlotter:
       raise ValueError(f"Unknown yUnit: {yUnit}")
 
     if continuousColor:
-      cmap = plt.cm.hsv
+      cmap = plt.cm.inferno
       norm = Normalize(vmin=min(secondParamValues), vmax=max(secondParamValues))
 
     # Main plotting loop
@@ -219,8 +221,15 @@ class GammaAndFillingPlotter:
       #     rf"{gammaLabelsCallbacks[nNeighborhood](sublat, symmetry, spin1, spin2)}" + yUnit,
       #     labelpad=20,
       # )
-      ax1.yaxis.set_major_locator(ticker.LinearLocator(4))
-      ax1.xaxis.set_major_locator(ticker.MultipleLocator(1))
+      if yTicks[0] == "linear":
+        ax1.yaxis.set_major_locator(ticker.LinearLocator(yTicks[1]))
+      elif yTicks == "multiple":
+        ax1.yaxis.set_major_locator(ticker.MultipleLocator(yTicks[1]))
+
+      if xTicks[0] == "linear":
+        ax1.xaxis.set_major_locator(ticker.LinearLocator(xTicks[1]))
+      elif xTicks[0] == "multiple":
+        ax1.xaxis.set_major_locator(ticker.MultipleLocator(xTicks[1]))
 
       # for mu in (31, 79, 141):
       # ax1.scatter(mu, 0.02, marker='v', s=75, color='deeppink', zorder=10, edgecolors='k', linewidth=1)

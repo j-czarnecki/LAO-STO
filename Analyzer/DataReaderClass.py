@@ -203,7 +203,7 @@ class DataReader:
 
     # If simulation did NOT converge, iteration file should exists
     elif os.path.exists(filePathGammaIter):
-      logger.info(f"No convergence in {dir}")
+      logger.info(f"No convergence in {path}")
       if loadUnfinished:
         gammaDf = pd.read_csv(
           filePathGammaIter,
@@ -214,7 +214,7 @@ class DataReader:
           dtype=self.coltypesGamma,
         )
     else:
-      logger.warning(f"No Gamma file in {dir}")
+      logger.warning(f"No Gamma file in {path}")
       # shutil.rmtree(os.path.join(self.runsPath, dir))
       # print('Directory removed')
 
