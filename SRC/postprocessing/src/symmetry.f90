@@ -1051,12 +1051,14 @@ SUBROUTINE CHECK_PAIRING_FERMIONIC_ANTISMMETRY(Delta_k, Delta_minus_k)
   IMPLICIT NONE
   COMPLEX(REAL64) :: Delta_k(:, :), Delta_minus_k(:, :)
   REAL(REAL64), PARAMETER :: eps = 1e-6 * meV2au
+  REAL(REAL64) :: relative_diff
   INTEGER(INT32) :: i, j
 
   DO i = 1, SIZE(Delta_k, 1)
     DO j = 1, SIZE(Delta_k, 1)
-      IF (ABS(Delta_k(i, j) + Delta_minus_k(j, i)) > eps) THEN
-        WRITE (log_string, '(A)') "Fermionic antisymmetry violated"
+      relative_diff = ABS(Delta_k(i, j) + Delta_minus_k(j, i))
+      IF (relative_diff > eps) THEN
+        WRITE (log_string, '(A, I0)') "Fermionic antisymmetry violated, diff = ", relative_diff
         LOG_ERROR(log_string)
       END IF
     END DO

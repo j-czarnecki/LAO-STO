@@ -28,6 +28,7 @@ import re
 import f90nml
 import numpy as np
 import pandas as pd
+import shutil
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +173,10 @@ class DataReader:
       runPath = os.path.join(self.runsPath, dir)
       currentGammaDf = self.LoadGamma(runPath, realSpaceTransformed=realSpaceTransformed)
 
+      if currentGammaDf.empty:
+        logger.warning(f"Empty gamma df in {dir}")
+        continue
+
       pathToNml = os.path.join(self.runsPath, dir)
       self.__appendXParams(pathToNml, xKeywords, currentGammaDf)
       dataframes.append(currentGammaDf)
@@ -215,8 +220,8 @@ class DataReader:
         )
     else:
       logger.warning(f"No Gamma file in {path}")
-      # shutil.rmtree(os.path.join(self.runsPath, dir))
-      # print('Directory removed')
+      logger.warning("Removing directory")
+      shutil.rmtree(path)
 
     return gammaDf
 

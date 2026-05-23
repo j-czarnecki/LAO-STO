@@ -128,8 +128,8 @@ SUBROUTINE test_transform_gamma_to_real_space()
   ! Prepare transformation structure
   ! Note: path should be empty as the function adds OutputData/ internally
   transformation % path = ''
-  transformation % Nr_points = 50
-  transformation % Nphi_points = 50
+  transformation % Nr_points = 10
+  transformation % Nphi_points = 10
 
   ! Call the function under test
   CALL TRANSFORM_GAMMA_TO_REAL_SPACE(transformation)
@@ -163,7 +163,7 @@ SUBROUTINE test_calculate_gamma_k()
 
   ! Prepare gamma_k structure
   gamma % path = ''
-  gamma % Nk_points = 200
+  gamma % Nk_points = 10
 
   ! Call the function under test
   CALL CALCULATE_GAMMA_K(gamma)

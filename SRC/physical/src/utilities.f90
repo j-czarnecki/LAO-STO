@@ -820,14 +820,15 @@ PURE RECURSIVE FUNCTION get_degress_of_freedom_from_index(index, discretization)
   Degrees_of_freedom(4) = (index - 1) / discretization % derived % DIM_POSITIVE_K + 1 ! nambu
 END FUNCTION get_degress_of_freedom_from_index
 
-FUNCTION get_trs_operator_unitary_part() RESULT(U_tau)
+FUNCTION get_trs_operator_unitary_part(dim_identity) RESULT(U_tau)
   !! Return unitary part fo the time-reversal operator for spinful system of t_2g orbitals.
   IMPLICIT NONE
-  COMPLEX(REAL64) :: U_tau(12, 12)
-  COMPLEX(REAL64) :: Identity_orb_lat(6, 6)
+  INTEGER(INT32), INTENT(IN) :: dim_identity
+  COMPLEX(REAL64) :: U_tau(2 * dim_identity, 2 * dim_identity)
+  COMPLEX(REAL64) :: Identity_orb_lat(dim_identity, dim_identity)
   INTEGER(INT32) :: i
   Identity_orb_lat = 0.0d0
-  DO i = 1, 6
+  DO i = 1, dim_identity
     Identity_orb_lat(i, i) = 1.0d0
   END DO
   U_tau = kronecker_product(-imag * Sigma_y, Identity_orb_lat)
@@ -843,7 +844,7 @@ FUNCTION apply_trs_to_states(U) RESULT(U_time_reversed)
   COMPLEX(REAL64) :: U_time_reversed(SIZE(U, 1), SIZE(U, 2))
   COMPLEX(REAL64), ALLOCATABLE :: Trs_unitary(:, :)
 
-  Trs_unitary = get_trs_operator_unitary_part()
+  Trs_unitary = get_trs_operator_unitary_part(SIZE(U, 1) / 2)
 
   U_time_reversed = MATMUL(Trs_unitary, CONJG(U))
 

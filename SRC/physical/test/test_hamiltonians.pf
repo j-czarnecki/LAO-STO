@@ -126,7 +126,7 @@ SUBROUTINE check_time_reversal_symmetry(Hamiltonian, Hamiltonian_minus_k, N)
   ! |spin> \otimes |d1> ... \otimes |dN>
   U = CMPLX(0, 0, KIND=REAL64)
 
-  U_tau = get_trs_operator_unitary_part()
+  U_tau = get_trs_operator_unitary_part(DIM_SPIN)
 
   !Constructed according to Appendix A in https://arxiv.org/html/2507.06586v1 (Eq. 48)
   ! DO i = 1, DIM_HALF / 2
