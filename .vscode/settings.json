@@ -17,5 +17,16 @@
   "files.associations": {
     "*.f90": "fortran",
     "*.F90": "fortran"
+  },
+  "files.watcherExclude": {
+    "**/.git/**": true,
+    "**/node_modules/**": true,
+    "**/MOD/**": true,
+    "**/OBJ/**": true,
+    "**/bin/**": true,
+    "**/OutputData/**": true,
+    "**/Plots/**": true,
+    "**/.ruff_cache/**": true,
+    "**/env/**": true
   }
 }
