@@ -35,11 +35,11 @@ class RunnerConfig:
         """\
                 #!/bin/bash
                 ##### Amount of cores per task
-                #SBATCH --cpus-per-task=32
+                #SBATCH --cpus-per-task=1
                 ##### Partition name
                 #SBATCH -p cpu
                 ##### Name of job in queuing system
-                #SBATCH --job-name=DOS
+                #SBATCH --job-name=same_sign
                 #SBATCH --output=\"output.out\"    # Path to the standard output and error files relative to the working directory
                 """
       ),
@@ -192,7 +192,8 @@ class RunnerConfig:
           ("enable_dispersion_relation_calc", False),
           ("path_to_run_dir_dispersion_relation", ""),
           ("include_sc_in_dispersion", True),
-          ("Nk_points_dispersion_relation", 500),
+          ("Nr_points_dispersion", 50),
+          ("Nphi_points_dispersion", 50),
         ]),
       ),
       (
@@ -215,6 +216,15 @@ class RunnerConfig:
           ("enable_gamma_k_calc", False),
           ("path_to_run_dir_gamma_k", "/home/pwojcik/LAO-STO/"),
           ("Nk_points_gamma_k", 700),
+        ]),
+      ),
+      (
+        "transformation_calculation",
+        OrderedDict([
+          ("enable_transformation_calc", False),
+          ("path_to_run_dir_transformation", "/home/pwojcik/LAO-STO/"),
+          ("Nr_points_transformation", 100),
+          ("Nphi_points_transformation", 100),
         ]),
       ),
       (

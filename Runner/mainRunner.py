@@ -24,6 +24,7 @@
 
 import numpy as np
 from RunnerClass import *
+import re
 
 
 def runTemperatureDependence():
@@ -107,32 +108,23 @@ def runTemperatureDependence():
 
 def configureAndRunPostprocessing():
   runner = Runner()
-  pathToRuns = os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-E_Fermi_J_SC_NNN")
+  pathToRuns = os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-E_Fermi_J_SC_same_signs")
   # Adding '' at the end to terminate path with /
+  directories = [os.path.join(pathToRuns, dir, "") for dir in os.listdir(pathToRuns) if re.match("RUN.*", dir)]
   # directories = [
-  #     os.path.join(pathToRuns, dir, "")
-  #     for dir in os.listdir(pathToRuns)
-  #     if re.match("RUN.*", dir)
+  #   os.path.join(pathToRuns, f"RUN_E_Fermi_{ef}.0_J_SC_NNN_350.0", "")
+  #   for ef in [-80, -72, -60, -52, -40, -32, -20, -12, 0]
   # ]
-  directories = [
-    os.path.join(pathToRuns, f"RUN_E_Fermi_{ef}.0_J_SC_NNN_350.0", "")
-    for ef in [-80, -72, -60, -52, -40, -32, -20, -12, 0]
-  ]
 
-  enable_sc = ("sc_gap_calculation", "enable_sc_gap_calc", True)
-  enable_chern = ("chern_number_calculation", "enable_chern_number_calc", False)
-  enable_dos = ("dos_calculation", "enable_dos_calc", True)
-  enable_gamma_k = ("gamma_k_calculation", "enable_gamma_k_calc", False)
+  enableTransform = ("transformation_calculation", "enable_transformation_calc", True)
   for dir in directories:
-    nmlDirectorySC = ("sc_gap_calculation", "path_to_run_dir_sc_gap", dir)
-    nmlDirectoryChern = (
-      "chern_number_calculation",
-      "path_to_run_dir_chern_number",
+    nmlDirectoryTransform = ("transformation_calculation", "path_to_run_dir_transformation", dir)
+
+    runner.runSlurmPostprocessing(
       dir,
+      [enableTransform, nmlDirectoryTransform],
+      machine="default",
     )
-    nmlDirectoryDos = ("dos_calculation", "path_to_run_dir_dos", dir)
-    nmlDirectoryGammaK = ("gamma_k_calculation", "path_to_run_dir_gamma_k", dir)
-    runner.runSlurmPostprocessing(dir, [enable_sc, nmlDirectorySC, enable_dos, nmlDirectoryDos], machine="default")
 
 
 def configureAndRunSc():
@@ -244,8 +236,8 @@ def getJTensor():
 
 def main():
   # runTemperatureDependence()
-  configureAndRunSc()
-  # configureAndRunPostprocessing()
+  # configureAndRunSc()
+  configureAndRunPostprocessing()
   # runDosFitting()
   # runMockedOutputPostprocessing()
   # getJTensor()
