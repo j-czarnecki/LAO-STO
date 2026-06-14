@@ -30,6 +30,7 @@ import numpy as np
 import seaborn as sns
 import pandas as pd
 import os
+import itertools
 
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize, PowerNorm
@@ -46,10 +47,12 @@ class GammaAndFillingPlotter:
     material: str,
     plotOutputPath: str = "../Plots",
     eMinimal: float = 0,
+    nSublats: int = 2,
   ):
     self.eMinimal = eMinimal
     self.material = material
     self.plotOutputPath = plotOutputPath
+    self.nSublats = nSublats
     self.a_tilde = self.__getMaterialsLatticeConstant(self.material)
     self.symmetryKeys: dict[str, list[tuple[int, int, int, int, str]]] = {"nearest": [], "next": []}
     self.orbitalNameMapping = list[str]
@@ -666,7 +669,9 @@ class GammaAndFillingPlotter:
     plt.savefig("../Plots/FillingFermiTotal.png")
     plt.close()
 
-  def plotGammaRealSpace(self, gammaDf: pd.DataFrame, postfix: str = "") -> None:
+  def plotGammaRealSpace(
+    self, gammaDf: pd.DataFrame, postfix: str = "", selectedBands: list[tuple[int, int, int]] | None = None
+  ) -> None:
     # Generate neighbor position vectors
     sqrt3 = np.sqrt(3.0)
     sqrt3_2 = sqrt3 / 2.0
@@ -688,40 +693,40 @@ class GammaAndFillingPlotter:
       [-sqrt3, 0],
       [-sqrt3_2, -1.5],
       [sqrt3_2, -1.5],
-      # 3-rd neighbors (A -> B, then B -> A)
-      [0, 2],
-      [-sqrt3, -1],
-      [sqrt3, -1],
-      [0, -2],
-      [sqrt3, 1],
-      [-sqrt3, 1],
-      # 4-th neighbors (same sublattice)
-      [2 * sqrt3, 0],
-      [sqrt3, 3],
-      [-sqrt3, 3],
-      [-2 * sqrt3, 0],
-      [-sqrt3, -3],
-      [sqrt3, -3],
-      # 5-th neighbors (A -> B, then B -> A)
-      [sqrt3_2, 2.5],
-      [-sqrt3_2, 2.5],
-      [-2 * sqrt3_2, -0.5],
-      [-sqrt3_2, -2.5],
-      [sqrt3_2, -2.5],
-      [2 * sqrt3_2, 0.5],
-      [-sqrt3_2, -2.5],
-      [sqrt3_2, -2.5],
-      [2 * sqrt3_2, 0.5],
-      [sqrt3_2, 2.5],
-      [-sqrt3_2, 2.5],
-      [-2 * sqrt3_2, -0.5],
-      # 6-th neighbors (same sublattice)
-      [0, 3],
-      [-3 * sqrt3_2, 1.5],
-      [3 * sqrt3_2, 1.5],
-      [0, -3],
-      [3 * sqrt3_2, -1.5],
-      [-3 * sqrt3_2, -1.5],
+      # # 3-rd neighbors (A -> B, then B -> A)
+      # [0, 2],
+      # [-sqrt3, -1],
+      # [sqrt3, -1],
+      # [0, -2],
+      # [sqrt3, 1],
+      # [-sqrt3, 1],
+      # # 4-th neighbors (same sublattice)
+      # [2 * sqrt3, 0],
+      # [sqrt3, 3],
+      # [-sqrt3, 3],
+      # [-2 * sqrt3, 0],
+      # [-sqrt3, -3],
+      # [sqrt3, -3],
+      # # 5-th neighbors (A -> B, then B -> A)
+      # [sqrt3_2, 2.5],
+      # [-sqrt3_2, 2.5],
+      # [-2 * sqrt3_2, -0.5],
+      # [-sqrt3_2, -2.5],
+      # [sqrt3_2, -2.5],
+      # [2 * sqrt3_2, 0.5],
+      # [-sqrt3_2, -2.5],
+      # [sqrt3_2, -2.5],
+      # [2 * sqrt3_2, 0.5],
+      # [sqrt3_2, 2.5],
+      # [-sqrt3_2, 2.5],
+      # [-2 * sqrt3_2, -0.5],
+      # # 6-th neighbors (same sublattice)
+      # [0, 3],
+      # [-3 * sqrt3_2, 1.5],
+      # [3 * sqrt3_2, 1.5],
+      # [0, -3],
+      # [3 * sqrt3_2, -1.5],
+      # [-3 * sqrt3_2, -1.5],
     ])
 
     # Colormaps
@@ -729,58 +734,64 @@ class GammaAndFillingPlotter:
     cmap_phase = plt.cm.hsv
     cmap_reim = plt.cm.RdBu_r
 
-    for band in gammaDf["band"].unique():
-      for iBand in gammaDf["i_band"].unique():
-        for jBand in gammaDf["j_band"].unique():
-          fig, axes = plt.subplots(2, 2, figsize=(12, 10), sharex=True, sharey=True, constrained_layout=False)
+    if selectedBands is None:
+      selectedBands = list(
+        itertools.product(
+          gammaDf["band"].unique(),
+          gammaDf["i_band"].unique(),
+          gammaDf["j_band"].unique(),
+        )
+      )
 
-          gammaFiltered = gammaDf.loc[
-            (gammaDf["band"] == band) & (gammaDf["i_band"] == iBand) & (gammaDf["j_band"] == jBand),
-            ["neighbor", "gammaRe", "gammaIm"],
-          ].reset_index(drop=True)
+    for band, iBand, jBand in selectedBands:
+      fig, axes = plt.subplots(2, 2, figsize=(12, 10), sharex=True, sharey=True, constrained_layout=False)
 
-          gammaFiltered["amplitude"] = np.sqrt(gammaFiltered["gammaRe"] ** 2 + gammaFiltered["gammaIm"] ** 2)
-          gammaFiltered["phase"] = np.arctan2(gammaFiltered["gammaIm"], gammaFiltered["gammaRe"]) / np.pi
+      gammaFiltered = gammaDf.loc[
+        (gammaDf["band"] == band) & (gammaDf["i_band"] == iBand) & (gammaDf["j_band"] == jBand),
+        ["neighbor", "gammaRe", "gammaIm"],
+      ].reset_index(drop=True)
 
-          # Normalizations
-          norm_amp = plt.Normalize(vmin=gammaFiltered["amplitude"].min(), vmax=gammaFiltered["amplitude"].max())
-          norm_phase = plt.Normalize(vmin=-1.0, vmax=1.0)
-          max_reim = np.max(np.abs(np.concatenate([gammaFiltered["gammaRe"], gammaFiltered["gammaIm"]])))
-          norm_reim = plt.Normalize(vmin=-max_reim, vmax=max_reim)
+      gammaFiltered["amplitude"] = np.sqrt(gammaFiltered["gammaRe"] ** 2 + gammaFiltered["gammaIm"] ** 2)
+      gammaFiltered["phase"] = np.arctan2(gammaFiltered["gammaIm"], gammaFiltered["gammaRe"]) / np.pi
 
-          def draw(ax, values, cmap, norm, title):
-            for i, neighbor in enumerate(neighbor_vectors):
-              if self.__isValidNeighbor(iBand, jBand, i):
-                color = cmap(norm(values[i]))
-                ax.arrow(
-                  0, 0, neighbor[0], neighbor[1], head_width=0.15, head_length=0.1, fc=color, ec=color, linewidth=2
-                )
-                ax.scatter(neighbor[0], neighbor[1], c=[color], s=200, zorder=5)
-            ax.set_aspect("equal")
-            ax.grid(True, alpha=0.3)
-            ax.set_title(title, fontsize=12, pad=8)
-            ax.tick_params(labelsize=9)
-            sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
-            sm.set_array([])
-            plt.colorbar(sm, ax=ax, shrink=0.9)
+      # Normalizations
+      norm_amp = plt.Normalize(vmin=gammaFiltered["amplitude"].min(), vmax=gammaFiltered["amplitude"].max())
+      norm_phase = plt.Normalize(vmin=-1.0, vmax=1.0)
+      max_reim = np.max(np.abs(np.concatenate([gammaFiltered["gammaRe"], gammaFiltered["gammaIm"]])))
+      norm_reim = plt.Normalize(vmin=-max_reim, vmax=max_reim)
 
-          draw(axes[0, 0], gammaFiltered["amplitude"], cmap_amp, norm_amp, rf"$|\Delta_{{{iBand}{jBand}}}|$")
-          draw(axes[0, 1], gammaFiltered["phase"], cmap_phase, norm_phase, rf"$\arg(\Delta_{{{iBand}{jBand}}})/\pi$")
-          draw(axes[1, 0], gammaFiltered["gammaRe"], cmap_reim, norm_reim, rf"$\Re(\Delta_{{{iBand}{jBand}}})$")
-          draw(axes[1, 1], gammaFiltered["gammaIm"], cmap_reim, norm_reim, rf"$\Im(\Delta_{{{iBand}{jBand}}})$")
+      def draw(ax, values, cmap, norm, title):
+        for i, neighbor in enumerate(neighbor_vectors):
+          if self.__isValidNeighbor(iBand, jBand, i):
+            color = cmap(norm(values[i]))
+            ax.arrow(0, 0, neighbor[0], neighbor[1], head_width=0.15, head_length=0.1, fc=color, ec=color, linewidth=2)
+            ax.scatter(neighbor[0], neighbor[1], c=[color], s=200, zorder=5)
+        ax.set_aspect("equal")
+        ax.grid(True, alpha=0.3)
+        ax.set_title(title, fontsize=12, pad=8)
+        ax.tick_params(labelsize=9)
+        sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+        sm.set_array([])
+        plt.colorbar(sm, ax=ax, shrink=0.9)
 
-          filename = os.path.join(self.plotOutputPath, f"GammaRealSpace_i{iBand}_j{jBand}_band{band}_{postfix}.png")
-          fig.savefig(filename, bbox_inches="tight")
-          plt.close()
-          logger.info(f"Plotted GammaRealSpace for i_band = {iBand}, j_band = {jBand} band = {band}")
+      draw(axes[0, 0], gammaFiltered["amplitude"], cmap_amp, norm_amp, rf"$|\Delta_{{{iBand}{jBand}}}|$")
+      draw(axes[0, 1], gammaFiltered["phase"], cmap_phase, norm_phase, rf"$\arg(\Delta_{{{iBand}{jBand}}})/\pi$")
+      draw(axes[1, 0], gammaFiltered["gammaRe"], cmap_reim, norm_reim, rf"$\Re(\Delta_{{{iBand}{jBand}}})$")
+      draw(axes[1, 1], gammaFiltered["gammaIm"], cmap_reim, norm_reim, rf"$\Im(\Delta_{{{iBand}{jBand}}})$")
+
+      filename = os.path.join(self.plotOutputPath, f"GammaRealSpace_i{iBand}_j{jBand}_band{band}_{postfix}.png")
+      fig.savefig(filename, bbox_inches="tight")
+      plt.close()
+      logger.info(f"Plotted GammaRealSpace for i_band = {iBand}, j_band = {jBand} band = {band}")
 
   def __isValidNeighbor(self, i_band: int, j_band: int, neighbor: int) -> bool:
     """
     Return true if given neighbor should be taken into consideration for a given matrix element.
     NOTICE: it only works for two sublattices for now.
     """
-    i_sublat = ((i_band - 1) // 3) % 2  # Change 2 to different number of sublattices if needed
-    j_sublat = ((j_band - 1) // 3) % 2
+    nOrbitals = 3
+    i_sublat = ((i_band - 1) // nOrbitals) % self.nSublats
+    j_sublat = ((j_band - 1) // nOrbitals) % self.nSublats
     # TODO: Store those arrays in a different function/constructor or something.
     intralat_indices = np.array([
       0,  # on-site

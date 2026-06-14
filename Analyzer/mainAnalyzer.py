@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 def plotGammas():
   reader = DataReader(
-    runsPath=os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-E_Fermi_J_SC_same_signs"),
+    runsPath=os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-E_Fermi_J_SC_different_signs"),
     matchPattern="RUN_.*",
     sublattices=3,
     subbands=1,
@@ -101,16 +101,29 @@ def plotGammas():
 
 def plotRealSpace():
   reader = DataReader(
-    runsPath="/home/czarnecki/LAO-STO/",
+    runsPath="/home/czarnecki/SCRATCH/KTO-SC/KTO-BAND-E_Fermi_J_SC_different_signs/RUN_E_Fermi_-10.0_Interaction_energies_-100.0",
     matchPattern="RUN_.*",
-    sublattices=2,
+    sublattices=3,
     subbands=1,
-    nBands=12,
+    nBands=18,
     nAllNeighbours=12,
   )
-  gammaDf = reader.LoadGamma("../SRC/postprocessing/test", realSpaceTransformed=True)
-  plotter = GammaAndFillingPlotter(material="KTO")
-  plotter.plotGammaRealSpace(gammaDf)
+  gammaDf = reader.LoadGamma(
+    "/home/czarnecki/SCRATCH/KTO-SC/KTO-BAND-E_Fermi_J_SC_different_signs/RUN_E_Fermi_-10.0_Interaction_energies_-100.0",
+    realSpaceTransformed=True,
+  )
+  # plotter = GammaAndFillingPlotter(material="KTO")
+  # plotter.plotGammaRealSpace(gammaDf)
+
+
+def plotRealSpaceTransformation():
+  dispersionPlotter = DispersionPlotter(plotOutputPath="../Plots")
+  dispersionPlotter.plotGammaKMap(
+    "/home/czarnecki/SCRATCH/KTO-SC/KTO-E_Fermi_J_SC_different_signs/RUN_E_Fermi_-20.0_Interaction_energies_-100.0/",
+    postfix="test",
+    nBands=18,
+    nSubbands=1,
+  )
 
 
 def plotDispersions():
@@ -119,9 +132,9 @@ def plotDispersions():
   reader = DataReader(
     runsPath="/home/czarnecki/LAO-STO/",
     matchPattern="RUN_.*",
-    sublattices=2,
+    sublattices=3,
     subbands=1,
-    nBands=12,
+    nBands=18,
     nAllNeighbours=12,
   )
   dispersionPlotter = DispersionPlotter(plotOutputPath="../Plots")
@@ -129,8 +142,8 @@ def plotDispersions():
   # Dispersion plots
   dispersionDf = reader.LoadDispersion("../OutputData/Energies.dat")
   dispersionPlotter.GetStatistics(dispersionDf)
-  dispersionPlotter.plotCrossection(dispersionDf, 500, "ky", 0.0, 2, False)
-  dispersionPlotter.plotCrossection(dispersionDf, 500, "kx", 0.0, 2, False)
+  dispersionPlotter.plotCrossection(dispersionDf, 5000, "ky", 0.0, 2, False)
+  dispersionPlotter.plotCrossection(dispersionDf, 5000, "kx", 0.0, 2, False)
   dispersionPlotter.plotFermiCrossection(dispersionDf, 30, 1.5, False)
 
   # #DOS plots
@@ -140,11 +153,6 @@ def plotDispersions():
   # scGapDf = reader.LoadSuperconductingGap("../OutputData/SuperconductingGap.dat")
   # dispersionPlotter.plotSuperconductingGap(scGapDf, "", "")
   # dispersionPlotter.plotSuperconductingGapAngular(scGapDf, "", "")
-
-
-def plotRealSpaceTransformation():
-  dispersionPlotter = DispersionPlotter(plotOutputPath="../Plots")
-  dispersionPlotter.plotGammaKMap("../SRC/postprocessing/test/", postfix="test", nBands=12, nSubbands=1)
 
 
 def addMissingBandNumber():
@@ -203,8 +211,8 @@ def analyzeLogs():
 
 def main():
   logger.info("Starting Analyzer")
-  plotGammas()
-  # plotDispersions()
+  # plotGammas()
+  plotDispersions()
   # plotRealSpaceTransformation()
   # plotRealSpace()
   # addMissingBandNumber()

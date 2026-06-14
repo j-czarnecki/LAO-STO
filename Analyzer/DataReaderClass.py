@@ -220,8 +220,8 @@ class DataReader:
         )
     else:
       logger.warning(f"No Gamma file in {path}")
-      logger.warning("Removing directory")
-      shutil.rmtree(path)
+      # logger.warning("Removing directory")
+      # shutil.rmtree(path)
 
     return gammaDf
 
