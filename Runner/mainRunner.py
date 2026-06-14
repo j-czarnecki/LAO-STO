@@ -108,7 +108,7 @@ def runTemperatureDependence():
 
 def configureAndRunPostprocessing():
   runner = Runner()
-  pathToRuns = os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-E_Fermi_J_SC_same_signs")
+  pathToRuns = os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-BAND-E_Fermi_J_SC_different_signs")
   # Adding '' at the end to terminate path with /
   directories = [os.path.join(pathToRuns, dir, "") for dir in os.listdir(pathToRuns) if re.match("RUN.*", dir)]
   # directories = [

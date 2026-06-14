@@ -850,6 +850,22 @@ FUNCTION apply_trs_to_states(U) RESULT(U_time_reversed)
 
 END FUNCTION apply_trs_to_states
 
+FUNCTION outer_product(v1, v2) RESULT(O)
+  !! Given two vectors v1 and v2, computes their outer product
+  !! $| v_1 \rangle \langle v_2 | = \hat{O}$
+  COMPLEX(REAL64), INTENT(IN) :: v1(:), v2(:) !! Input vectors
+  COMPLEX(REAL64) :: O(size(v1), size(v2)) !! Resulting operator
+
+  INTEGER(INT32) :: i, j
+
+  DO i = 1, size(v1)
+    DO j = 1, size(v2)
+      O(i, j) = v1(i) * CONJG(v2(j))
+    END DO
+  END DO
+
+END FUNCTION
+
 ! Testing functions
 SUBROUTINE ROTATE_HAMILTONIAN_60_DEG(Hamiltonian, DIM)
   !! Rotates the hamiltonian by 60 degrees.

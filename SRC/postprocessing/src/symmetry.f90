@@ -66,24 +66,20 @@ SUBROUTINE CALCULATE_GAMMA_K(gamma)
   COMPLEX(REAL64) :: phase
 
   COMPLEX(REAL64) :: gamma_nn_12, gamma_nn_21, gamma_nnn
+  INTEGER(INT32) :: n_triangle, j_phi, i_r
+  REAL(REAL64) :: phi_k, r_k, r_max, dr
 
   CHARACTER(LEN=200) :: filename
   COMPLEX(REAL64), ALLOCATABLE :: File_unit_mapping(:, :, :)
 
   LOGICAL :: file_exists
 
-  REAL(REAL64) :: Brillouin_zone_vertices(6, 2)
-
-  Brillouin_zone_vertices(:, 1) = (/4.*PI / (3 * SQRT(3.0d0)), 2.*PI / (3 * SQRT(3.0d0)), -2.*PI / (3 * SQRT(3.0d0)), -4.*PI / (3 * SQRT(3.0d0)), -2.*PI / (3 * SQRT(3.0d0)), 2.*PI / (3 * SQRT(3.0d0))/)
-  Brillouin_zone_vertices(:, 2) = (/0.0d0, -2.*PI / 3.0d0, -2.*PI / 3.0d0, 0.0d0, 2.*PI / 3.0d0, 2.*PI / 3.0d0/)
-
-  dkx = 3 * KX_MAX / gamma % Nk_points
-  dky = 3 * KY_MAX / gamma % Nk_points
-
-  kx_steps = INT(gamma % Nk_points)
-  ky_steps = INT(gamma % Nk_points)
-
   CALL GET_INPUT(TRIM(gamma % path)//"input.nml", sc_input)
+
+  !Redefining step in radial and angular directions according to postprocessing parameters
+  sc_input % discretization % derived % dr_k = R_K_MAX / gamma % Nk_points
+  sc_input % discretization % derived % dphi_k = (PI / 3.0d0) / gamma % Nk_points  !Slicing every hexagon's triangle into the same number of phi steps
+
   ASSOCIATE (SUBLATTICES => sc_input % discretization % SUBLATTICES, &
          & SUBBANDS => sc_input % discretization % SUBBANDS, &
          & ORBITALS => sc_input % discretization % ORBITALS, &
@@ -134,7 +130,7 @@ SUBROUTINE CALCULATE_GAMMA_K(gamma)
     END DO
   END DO
 
-  !$omp parallel private(kx, ky, k1, k2, band, Hamiltonian_const_band, Charge_dens_local, Delta_local,&
+  !$omp parallel private(n_triangle, j_phi, i_r, phi_k, r_max, dr, r_k, kx, ky, k1, k2, band, Hamiltonian_const_band, Charge_dens_local, Delta_local,&
   !$omp&                 orb, spin1, spin2, n, neigh, lat, orb_prime, band_prime, layer, file_count, row, col, &
   !$omp&                 gamma_spin_index, gamma_lat_index, Hamiltonian_dummy, gamma_nn_12, gamma_nn_21, gamma_nnn, &
   !$omp&                 i_band, j_band &
@@ -142,97 +138,102 @@ SUBROUTINE CALCULATE_GAMMA_K(gamma)
   !$omp&             ,   Gamma_K_orig_basis &
 #endif
   !$omp&             )
+  !$omp do collapse(3) schedule(dynamic, 1)
+  DO n_triangle = -N_BZ_SECTIONS / 2, N_BZ_SECTIONS / 2 - 1
+    DO j_phi = 0, gamma % Nk_points - 1
+      DO i_r = 0, gamma % Nk_points
+        phi_k = n_triangle * (PI / 3.0d0) + j_phi * sc_input % discretization % derived % dphi_k
+        r_max = r_max_phi(MOD(ABS(phi_k), PI / 3))
+        dr = r_max / gamma % Nk_points
+        r_k = i_r * dr
 
-  !$omp do
-  DO i = -kx_steps, kx_steps
-    DO j = -ky_steps, ky_steps
-      kx = i * dkx
-      ky = j * dky
+        !Transform from graphene reciprocal lattice to kx and ky
+        kx = r_k * COS(phi_k)
+        ky = r_k * SIN(phi_k)
 
-      DO band = 1, sc_input % discretization % SUBBANDS
-        Hamiltonian_const_band = Hamiltonian_const
-        CALL COMPUTE_SUBBAND_POTENTIAL(Hamiltonian_const_band, band, sc_input % physical % subband_params % Subband_energies, sc_input % discretization)
+        DO band = 1, sc_input % discretization % SUBBANDS
+          Hamiltonian_const_band = Hamiltonian_const
+          CALL COMPUTE_SUBBAND_POTENTIAL(Hamiltonian_const_band, band, sc_input % physical % subband_params % Subband_energies, sc_input % discretization)
 
-        k1 = SQRT(kx**2 + ky**2)
-        k2 = ATAN2(ky, kx)
 #ifndef BAND_BASIS
-        CALL GET_LOCAL_CHARGE_AND_DELTA(Hamiltonian_const_band, &
-                                        & Gamma_SC(:, :, :, band), &
-                                        & Charge_dens(:, band), &
-                                        & k1, &
-                                        & k2, &
-                                        & Delta_local(:, :, :, band), &
-                                        & Charge_dens_local(:, band), &
-                                        & sc_input % discretization, &
-                                        & sc_input % physical)
+          CALL GET_LOCAL_CHARGE_AND_DELTA(Hamiltonian_const_band, &
+                                          & Gamma_SC(:, :, :, band), &
+                                          & Charge_dens(:, band), &
+                                          & r_k, &
+                                          & phi_k, &
+                                          & Delta_local(:, :, :, band), &
+                                          & Charge_dens_local(:, band), &
+                                          & sc_input % discretization, &
+                                          & sc_input % physical)
 #else
-        CALL GET_LOCAL_CHARGE_AND_DELTA(Hamiltonian_const_band, &
-                                        & Gamma_SC(:, :, band), &
-                                        & Charge_dens(:, band), &
-                                        & k1, &
-                                        & k2, &
-                                        & Delta_local(:, :, band), &
-                                        & Charge_dens_local(:, band), &
-                                        & sc_input % discretization, &
-                                        & sc_input % physical)
+          CALL GET_LOCAL_CHARGE_AND_DELTA(Hamiltonian_const_band, &
+                                          & Gamma_SC(:, :, band), &
+                                          & Charge_dens(:, band), &
+                                          & r_k, &
+                                          & phi_k, &
+                                          & Delta_local(:, :, band), &
+                                          & Charge_dens_local(:, band), &
+                                          & sc_input % discretization, &
+                                          & sc_input % physical)
 #endif
-      END DO !band loop
+        END DO !band loop
 
-      !Write result for given k point to file
-      DO band = 1, sc_input % discretization % SUBBANDS
-        Hamiltonian_dummy = CMPLX(0.0d0, 0.0d0, KIND=REAL64)
+        !Write result for given k point to file
+        DO band = 1, sc_input % discretization % SUBBANDS
+          Hamiltonian_dummy = CMPLX(0.0d0, 0.0d0, KIND=REAL64)
 #ifndef BAND_BASIS
-        CALL COMPUTE_SC(Hamiltonian_dummy, kx, ky, Gamma_SC(:, :, :, band), sc_input % discretization)
-        DO i_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
-          DO j_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
-            file_count = File_unit_mapping(i_band, j_band, band)
-            IF (k1 > 0.0d0) THEN
-              WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
-                & REAL(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
-                & AIMAG(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
-                & (REAL(Delta_local(neigh, i_band, j_band, band)) / meV2au / k1, &
-                & AIMAG(Delta_local(neigh, i_band, j_band, band)) / meV2au / k1, &
-                & neigh=1, &
-                & N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS)
-            ELSE
-              ! At k=0, Delta_local is zero, so write zeros
-              WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
-                & REAL(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
-                & AIMAG(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
-                & (0.0d0, 0.0d0, neigh=1, N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS)
-            END IF
+          CALL COMPUTE_SC(Hamiltonian_dummy, kx, ky, Gamma_SC(:, :, :, band), sc_input % discretization)
+          DO i_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
+            DO j_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
+              file_count = File_unit_mapping(i_band, j_band, band)
+              IF (k1 > 0.0d0) THEN
+                WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
+                  & REAL(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
+                  & AIMAG(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
+                  & (REAL(Delta_local(neigh, i_band, j_band, band)) / meV2au / r_k, &
+                  & AIMAG(Delta_local(neigh, i_band, j_band, band)) / meV2au / r_k, &
+                  & neigh=1, &
+                  & N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS)
+              ELSE
+                ! At k=0, Delta_local is zero, so write zeros
+                WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
+                  & REAL(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
+                  & AIMAG(Hamiltonian_dummy(i_band, sc_input % discretization % derived % DIM_POSITIVE_K + j_band)) / meV2au, &
+                  & (0.0d0, 0.0d0, neigh=1, N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS)
+              END IF
+            END DO
           END DO
-        END DO
 #else
-        CALL GET_GAMMA_K_ORIG_BASIS(Gamma_K_orig_basis, Hamiltonian_const_band, kx, ky, Gamma_SC(:, :, band), &
-                                  & sc_input % physical, sc_input % discretization)
+          CALL GET_GAMMA_K_ORIG_BASIS(Gamma_K_orig_basis, Hamiltonian_const_band, kx, ky, Gamma_SC(:, :, band), &
+                                    & sc_input % physical, sc_input % discretization)
 
-        DO i_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
-          DO j_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
-            file_count = File_unit_mapping(i_band, j_band, band)
-            IF (k1 > 0.0d0) THEN
-              WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
-                & REAL(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
-                & AIMAG(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
-                & (REAL(Delta_local(i_band, j_band, band)) / meV2au / k1, &
-                & AIMAG(Delta_local(i_band, j_band, band)) / meV2au / k1, &
-                & neigh=1, &
-                & N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS) !! Repeating values to unify format between bases.
-            ELSE
-              ! At k=0, Delta_local is zero, so write zeros
-              WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
-                & REAL(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
-                & AIMAG(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
-                & (0.0d0, 0.0d0, neigh=1, N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS)
-            END IF
+          DO i_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
+            DO j_band = 1, sc_input % discretization % derived % DIM_POSITIVE_K
+              file_count = File_unit_mapping(i_band, j_band, band)
+              IF (k1 > 0.0d0) THEN
+                WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
+                  & REAL(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
+                  & AIMAG(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
+                  & (REAL(Delta_local(i_band, j_band, band)) / meV2au / r_k, &
+                  & AIMAG(Delta_local(i_band, j_band, band)) / meV2au / r_k, &
+                  & neigh=1, &
+                  & N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS) !! Repeating values to unify format between bases.
+              ELSE
+                ! At k=0, Delta_local is zero, so write zeros
+                WRITE (file_count, '(2E15.5, *(2E15.5))') kx, ky, &
+                  & REAL(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
+                  & AIMAG(Gamma_K_orig_basis(i_band, j_band)) / meV2au, &
+                  & (0.0d0, 0.0d0, neigh=1, N_NEXT_NEIGHBOURS + N_NEAREST_NEIGHBOURS)
+              END IF
+            END DO
           END DO
-        END DO
 
 #endif
 
-      END DO ! band loop
-    END DO ! ky loop
-  END DO ! kx loop
+        END DO ! band loop
+      END DO ! r_k loop
+    END DO ! j_phi loop
+  END DO ! n_triangle
   !$omp end do
   !$omp end parallel
 
@@ -331,8 +332,8 @@ SUBROUTINE TRANSFORM_GAMMA_TO_REAL_SPACE(transformation)
 
   CALL COMPUTE_K_INDEPENDENT_TERMS(Hamiltonian_const, sc_input % discretization, sc_input % physical)
 
-  filename = "Delta_integrand_k"
-  OPEN (unit=9, FILE=TRIM(transformation % path)//"OutputData/"//TRIM(filename)//".dat", FORM="FORMATTED", ACTION="WRITE")
+  ! filename = "Delta_integrand_k"
+  ! OPEN (unit=9, FILE=TRIM(transformation % path)//"OutputData/"//TRIM(filename)//".dat", FORM="FORMATTED", ACTION="WRITE")
 
   DO band = 1, sc_input % discretization % SUBBANDS
     Hamiltonian_const_band = Hamiltonian_const
@@ -389,11 +390,11 @@ SUBROUTINE TRANSFORM_GAMMA_TO_REAL_SPACE(transformation)
             END DO
           END DO
 
-          DO n = 1, sc_input % discretization % derived % DIM_POSITIVE_K
-            DO m = 1, sc_input % discretization % derived % DIM_POSITIVE_K
-              WRITE (9, '(2I5, 4E15.5)') n, m, kx, ky, REAL(Delta_anomalous_k_local(n, m)), AIMAG(Delta_anomalous_k_local(n, m))
-            END DO
-          END DO
+          ! DO n = 1, sc_input % discretization % derived % DIM_POSITIVE_K
+          !   DO m = 1, sc_input % discretization % derived % DIM_POSITIVE_K
+          !     WRITE (9, '(2I5, 4E15.5)') n, m, kx, ky, REAL(Delta_anomalous_k_local(n, m)), AIMAG(Delta_anomalous_k_local(n, m))
+          !   END DO
+          ! END DO
 
           Gamma_real_space_local = CMPLX(0.0d0, 0.0d0, KIND=REAL64)
           Delta_integrand_real_space_local = CMPLX(0.0d0, 0.0d0, KIND=REAL64)
@@ -423,7 +424,7 @@ SUBROUTINE TRANSFORM_GAMMA_TO_REAL_SPACE(transformation)
     !$omp end do
     !$omp end parallel
   END DO
-  CLOSE (9)
+  ! CLOSE (9)
 
   CALL PRINT_GAMMA_REAL_SPACE(Gamma_real_space, "Gamma_real_space_transformed", sc_input % discretization)
   CALL PRINT_GAMMA_REAL_SPACE(Delta_integrated_real_space, "Delta_real_space_transformed", sc_input % discretization)
@@ -1015,6 +1016,11 @@ SUBROUTINE GET_GAMMA_K_ORIG_BASIS(Gamma_K_orig_basis, Hamiltonian_const_band, kx
   COMPLEX(REAL64) :: U_elec_reversed(discretization % derived % DIM_POSITIVE_K, discretization % derived % DIM_POSITIVE_K)
   REAL(REAL64) :: Energies_electron(discretization % derived % DIM_POSITIVE_K)
   REAL(REAL64) :: kx_minus, ky_minus
+  COMPLEX(REAL64), ALLOCATABLE :: Trs_unitary(:, :)
+  COMPLEX(REAL64), ALLOCATABLE :: Trs_unitary_conjg_transpose(:, :)
+  COMPLEX(REAL64), ALLOCATABLE :: Projector(:, :)
+  INTEGER(INT32) :: n
+
   CHARACTER(LEN=200) :: filename
 
   Hamiltonian = Hamiltonian_const_band
@@ -1025,6 +1031,17 @@ SUBROUTINE GET_GAMMA_K_ORIG_BASIS(Gamma_K_orig_basis, Hamiltonian_const_band, kx
   Hamiltonian_electron = Hamiltonian(:discretization % derived % DIM_POSITIVE_K, &
                                    & :discretization % derived % DIM_POSITIVE_K)
   CALL DIAGONALIZE_GENERALIZED(Hamiltonian_electron, Energies_electron, U_electron, discretization % derived % DIM_POSITIVE_K)
+
+  ! Trs_unitary = get_trs_operator_unitary_part(SIZE(U_electron, 1) / 2)
+  ! Trs_unitary_conjg_transpose = TRANSPOSE(CONJG(Trs_unitary))
+
+  ! Gamma_K_orig_basis = CMPLX(0., 0., KIND=REAL64)
+
+  ! !! This part works only under assumption that the pairing is INTRAband.
+  ! DO n = 1, discretization % derived % DIM_POSITIVE_K
+  !   Projector = outer_product(U_electron(:, n), U_electron(:, n))
+  !   Gamma_K_orig_basis = Gamma_K_orig_basis + Gamma_SC(n, n) * MATMUL(Projector, Trs_unitary_conjg_transpose)
+  ! END DO
 
   ! We have to enforce particle-hole symmetry analytically to avoid second diagonalization.
   ! This diagonalization would introduce random phases between U(k) and U(-k)
