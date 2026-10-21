@@ -22,9 +22,16 @@
 # https://arxiv.org/abs/2508.05075
 
 
-import numpy as np
-from RunnerClass import *
+import os
+import pathlib
 import re
+
+import numpy as np
+
+from Runner.runner import Runner
+
+SCRATCH_PATH = os.getenv("SCRATCH")
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def runTemperatureDependence():
@@ -108,7 +115,9 @@ def runTemperatureDependence():
 
 def configureAndRunPostprocessing():
   runner = Runner()
-  pathToRuns = os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-BAND-E_Fermi_J_SC_different_signs")
+  pathToRuns = os.path.join(
+    SCRATCH_PATH, "KTO-SC", "KTO-BAND-E_Fermi_-50_J_SC_tuning_cooper_pair_hopping_0.1_same_signs"
+  )
   # Adding '' at the end to terminate path with /
   directories = [os.path.join(pathToRuns, dir, "") for dir in os.listdir(pathToRuns) if re.match("RUN.*", dir)]
   # directories = [
@@ -225,22 +234,26 @@ def runMockedOutputPostprocessing():
     )
 
 
-def getJTensor():
-  runner = Runner()
-  jCouplings = {
-    ("S", "S"): 350.0 * 2,
-  }
-  nmlInput = runner.createJTensorTable(jCouplings)
-  print(nmlInput)
-
-
 def main():
-  # runTemperatureDependence()
-  # configureAndRunSc()
-  configureAndRunPostprocessing()
-  # runDosFitting()
-  # runMockedOutputPostprocessing()
-  # getJTensor()
+  import argparse
+
+  parser = argparse.ArgumentParser(description="LAO-STO Runner")
+  parser.add_argument("--sc", action="store_true", help="Run SC parameter sweep")
+  parser.add_argument("--postprocess", action="store_true", help="Configure and run postprocessing")
+  parser.add_argument("--temperature", action="store_true", help="Run temperature dependence")
+  parser.add_argument("--dos-fit", action="store_true", help="Run DOS fitting")
+  args = parser.parse_args()
+
+  if args.sc:
+    configureAndRunSc()
+  if args.postprocess:
+    configureAndRunPostprocessing()
+  if args.temperature:
+    runTemperatureDependence()
+  if args.dos_fit:
+    runDosFitting()
+  if not (args.sc or args.postprocess or args.temperature or args.dos_fit):
+    parser.print_help()
 
 
 if __name__ == "__main__":

@@ -22,19 +22,13 @@
 # https://arxiv.org/abs/2508.05075
 
 import os
+import pathlib
 import sys
 
 import fortranformat as ff
 import numpy as np
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "/home", "czarnecki", "LAO-STO", "Analyzer")))
-sys.path.append(
-  os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "/net", "home", "plgrid", "plgjczarnecki", "LAO-STO", "Analyzer")
-  )
-)
-
-from Projectors.Projectors import *
+from Fitter.projectors import ProjectorC6v
 
 
 class OutputMocker:
@@ -210,7 +204,7 @@ class OutputMocker:
 
 
 def main():
-  mocker = OutputMocker("/home/czarnecki/LAO-STO/")
+  mocker = OutputMocker(str(pathlib.Path(__file__).resolve().parent.parent))
   mocker.mockChargeOutput()
   symmetriesWeightsDict = {
     "nearest": {

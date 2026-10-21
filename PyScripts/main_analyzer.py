@@ -23,15 +23,17 @@
 
 import logging
 import os
+import pathlib
 import re
+import sys
 
-from DataReaderClass import DataReader
-from DispersionPlotterClass import DispersionPlotter
-
-from GammaAndFillingPlotter import GammaAndFillingPlotter
-from LogParserClass import LogParser
+from Analyzer.DataHandlers.data_reader import DataReader
+from Analyzer.log_parser import LogParser
+from Analyzer.Plotters.dispersion_plotter import DispersionPlotter
+from Analyzer.Plotters.gamma_and_filling_plotter import GammaAndFillingPlotter
 
 SCRATCH_PATH = os.getenv("SCRATCH")
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class ColoredFormatter(logging.Formatter):
@@ -71,7 +73,9 @@ logger = logging.getLogger(__name__)
 
 def plotGammas():
   reader = DataReader(
-    runsPath=os.path.join(SCRATCH_PATH, "KTO-SC", "KTO-E_Fermi_J_SC_different_signs"),
+    runsPath=os.path.join(
+      SCRATCH_PATH, "KTO-SC", "KTO-BAND-E_Fermi_-50_J_SC_tuning_cooper_pair_hopping_0.1_same_signs"
+    ),
     matchPattern="RUN_.*",
     sublattices=3,
     subbands=1,
@@ -79,23 +83,25 @@ def plotGammas():
     nAllNeighbours=12,
   )
   plotter = GammaAndFillingPlotter(material="KTO")
-  xKeywords = ("e_fermi", "interaction_energies")
-  gammasDf = reader.LoadGammas(xKeywords)
+  xKeywords = ("t", "interaction_energies")
+  gammasDf = reader.LoadGammas(xKeywords, realSpaceTransformed=False)
   chargesDf = reader.LoadFilling(xKeywords)
+
+  logger.info(f"\n{gammasDf}")
 
   plotter.plotGammasTwoParam2d(
     gammasDf,
     chargesDf,
     xKeywords,
-    firstXLabel=r"$\mu$ (meV)",
+    firstXLabel=r"$T$ (K)",
     plotSecondX=False,
     secondXLabel=r"$n$",
     legendTitle=r"$\mu$ (meV)",
     yUnit=r"($\mu$eV)",
     plotRaw=True,
     continuousColor=True,
-    yTicks=("linear", 5),
-    xTicks=("linear", 4),
+    yTicks=("linear", 4),
+    xTicks=("linear", 5),
   )
 
 
@@ -117,7 +123,7 @@ def plotRealSpace():
 
 
 def plotRealSpaceTransformation():
-  dispersionPlotter = DispersionPlotter(plotOutputPath="../Plots")
+  dispersionPlotter = DispersionPlotter(plotOutputPath=str(REPO_ROOT / "Plots"))
   dispersionPlotter.plotGammaKMap(
     "/home/czarnecki/SCRATCH/KTO-SC/KTO-E_Fermi_J_SC_different_signs/RUN_E_Fermi_-20.0_Interaction_energies_-100.0/",
     postfix="test",
@@ -130,27 +136,27 @@ def plotDispersions():
   # TODO: Write a good checker with verbose output if
   # incorrect number of sublattices/subbands/nBands etc. was sepcified.
   reader = DataReader(
-    runsPath="/home/czarnecki/LAO-STO/",
+    runsPath=str(REPO_ROOT),
     matchPattern="RUN_.*",
     sublattices=3,
     subbands=1,
     nBands=18,
     nAllNeighbours=12,
   )
-  dispersionPlotter = DispersionPlotter(plotOutputPath="../Plots")
+  dispersionPlotter = DispersionPlotter(plotOutputPath=str(REPO_ROOT / "Plots"))
 
   # Dispersion plots
-  dispersionDf = reader.LoadDispersion("../OutputData/Energies.dat")
+  dispersionDf = reader.LoadDispersion(str(REPO_ROOT / "OutputData" / "Energies.dat"))
   dispersionPlotter.GetStatistics(dispersionDf)
   dispersionPlotter.plotCrossection(dispersionDf, 5000, "ky", 0.0, 2, False)
   dispersionPlotter.plotCrossection(dispersionDf, 5000, "kx", 0.0, 2, False)
   dispersionPlotter.plotFermiCrossection(dispersionDf, 30, 1.5, False)
 
   # #DOS plots
-  # dosDf = reader.LoadDos("../OutputData/DOS.dat")
+  # dosDf = reader.LoadDos(str(REPO_ROOT / "OutputData" / "DOS.dat"))
   # dispersionPlotter.plotDos(dosDf, 400.0, False, 0.1)
 
-  # scGapDf = reader.LoadSuperconductingGap("../OutputData/SuperconductingGap.dat")
+  # scGapDf = reader.LoadSuperconductingGap(str(REPO_ROOT / "OutputData" / "SuperconductingGap.dat"))
   # dispersionPlotter.plotSuperconductingGap(scGapDf, "", "")
   # dispersionPlotter.plotSuperconductingGapAngular(scGapDf, "", "")
 
@@ -210,13 +216,26 @@ def analyzeLogs():
 
 
 def main():
+  import argparse
+
+  parser = argparse.ArgumentParser(description="LAO-STO Analyzer")
+  parser.add_argument("--dispersion", action="store_true", help="Plot dispersions")
+  parser.add_argument("--gammas", action="store_true", help="Plot gammas")
+  parser.add_argument("--real-space", action="store_true", help="Plot real space")
+  parser.add_argument("--logs", action="store_true", help="Analyze logs")
+  args = parser.parse_args()
+
   logger.info("Starting Analyzer")
-  # plotGammas()
-  plotDispersions()
-  # plotRealSpaceTransformation()
-  # plotRealSpace()
-  # addMissingBandNumber()
-  # analyzeLogs()
+  if args.dispersion:
+    plotDispersions()
+  if args.gammas:
+    plotGammas()
+  if args.real_space:
+    plotRealSpace()
+  if args.logs:
+    analyzeLogs()
+  if not (args.dispersion or args.gammas or args.real_space or args.logs):
+    parser.print_help()
 
 
 if __name__ == "__main__":

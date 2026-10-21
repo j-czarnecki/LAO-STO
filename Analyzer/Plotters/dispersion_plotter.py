@@ -21,26 +21,27 @@
 # arXiv:2508.05075 (2025).
 # https://arxiv.org/abs/2508.05075
 
+import logging
+import os
+
 import colorcet as cc
 import matplotlib as mpl
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import numpy as np
-import seaborn as sns
 import pandas as pd
-import logging
-
-from DataReaderClass import DataReader
+import seaborn as sns
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap, Normalize, PowerNorm
 from matplotlib.patches import Polygon
-import os
 
 # With inline inset creation:
 from scipy.interpolate import griddata
 from scipy.signal import convolve
+
+from Analyzer.DataHandlers.data_reader import DataReader
 
 logger = logging.getLogger(__name__)
 

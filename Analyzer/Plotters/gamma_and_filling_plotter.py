@@ -21,17 +21,17 @@
 # arXiv:2508.05075 (2025).
 # https://arxiv.org/abs/2508.05075
 
+import itertools
 import logging
+import os
+import re
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import numpy as np
-import seaborn as sns
 import pandas as pd
-import os
-import itertools
-
+import seaborn as sns
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize, PowerNorm
 from scipy.interpolate import griddata
@@ -45,7 +45,7 @@ class GammaAndFillingPlotter:
   def __init__(
     self,
     material: str,
-    plotOutputPath: str = "../Plots",
+    plotOutputPath: str = "./Plots",
     eMinimal: float = 0,
     nSublats: int = 2,
   ):
@@ -106,6 +106,7 @@ class GammaAndFillingPlotter:
     plotRaw: bool = False,
     yTicks: tuple[str, int] = ("", 0),
     xTicks: tuple[str, int] = ("", 0),
+    postfix: str = "",
   ):
     """
     Plots a 2D curve of symmetrized Gammas as a function of argument X,
@@ -186,10 +187,10 @@ class GammaAndFillingPlotter:
 
     # Main plotting loop
     for plotSignature in gammasDf[singlePlotSignatureKey].unique():
-      fig = plt.figure(figsize=(7, 5), dpi=100)
+      fig = plt.figure(figsize=(9, 5), dpi=100)
       # Set up GridSpec (1 row, 1 column, with some spacing)
       if continuousColor:
-        gs = gridspec.GridSpec(1, 1, figure=fig, left=0.25, right=0.95, top=0.75, bottom=0.2)
+        gs = gridspec.GridSpec(1, 1, figure=fig, left=0.2, right=0.95, top=0.8, bottom=0.2)
       else:
         gs = gridspec.GridSpec(1, 1, figure=fig, left=0.25, right=0.95, top=0.75, bottom=0.2)
       ax1 = fig.add_subplot(gs[0, 0])
@@ -217,7 +218,7 @@ class GammaAndFillingPlotter:
       ax1.set_ylim(
         bottom=0, top=1.02 * gammaAbsMaxval * yMultiplier if yMax == np.inf else yMax
       )  # Guarantee a single scale for all plots
-      ax1.set_xlim(right=firstXMax if firstXMax != np.inf else sortedGammasDf[firstParamKey].max())
+      ax1.set_xlim(left=0, right=firstXMax if firstXMax != np.inf else sortedGammasDf[firstParamKey].max())
       ax1.set_xlabel(firstXLabel)
       ax1.set_ylabel(rf"$|\Gamma_{{{plotSignature}}}|$ {yUnit}")
       # ax1.set_ylabel(
@@ -242,6 +243,7 @@ class GammaAndFillingPlotter:
         sm = ScalarMappable(cmap=cmap, norm=norm)
         sm.set_array([])  # Required for ScalarMappable
         colorbar = fig.colorbar(sm, ax=ax1)
+        colorbar.ax.set_title(r"$J$ (meV)", pad=25)
         # colorbar.set_label(legendTitles[nNeighborhood])  # Update label as needed TODO: this should be variable
         colorbar.set_ticks(np.linspace(min(secondParamValues), max(secondParamValues), 3))
       else:
@@ -259,7 +261,7 @@ class GammaAndFillingPlotter:
         ax2.set_xticklabels([f"{val:.1f}" for val in tick_labels])  # Map `n_total_plot` as tick labels
         ax2.set_xlabel(rf"{secondXLabel}", labelpad=16)
         # ax2.set_xlabel(fr"{secondXLabel} (10 \textsuperscript{{-2}})", labelpad=16)
-      plt.savefig(f"{self.plotOutputPath}/Gamma2d_{plotSignature}.png")
+      plt.savefig(f"{self.plotOutputPath}/Gamma2d_{plotSignature}{postfix}.png")
       plt.close()
 
   def plotGammasThreeParamCmap(
@@ -444,6 +446,65 @@ class GammaAndFillingPlotter:
           )
           plt.close()
 
+  def plotGammasSymmetryFixedKeywords(
+    self,
+    gammaDf: pd.DataFrame,
+    xKeywords: tuple[str, ...],
+    xKeywordValues: tuple[float, ...],
+    chosenIrrep: str,
+    assignBasisMatricesLabels: bool,
+  ):
+
+    if not len(xKeywords) == len(xKeywordValues):
+      raise Exception("Keyword value has to be specified for each xKeyword")
+
+    filteredGammasDf = gammaDf
+    for iKeyword, keyword in enumerate(xKeywords):
+      filteredGammasDf = filteredGammasDf[np.isclose(filteredGammasDf[keyword], xKeywordValues[iKeyword])]
+
+    # Choose appropriate symmetry
+    filteredGammasDf = filteredGammasDf[filteredGammasDf["symmetry"].str.contains(f"^{chosenIrrep}.*")]
+
+    filteredGammasDf["gammaAbs"] = np.sqrt(filteredGammasDf["gammaRe"] ** 2 + filteredGammasDf["gammaIm"] ** 2)
+    filteredGammasDf["gammaPhase"] = np.arctan2(filteredGammasDf["gammaIm"], filteredGammasDf["gammaRe"]) / np.pi
+
+    meV2ueV = 1e3
+
+    fig, ax = plt.subplots(figsize=(14, 4))
+
+    scatter = ax.scatter(
+      filteredGammasDf.index,
+      filteredGammasDf["gammaAbs"] * meV2ueV,
+      c=filteredGammasDf["gammaPhase"],
+      cmap="hsv",
+      vmin=-1,
+      vmax=1,
+      s=70,
+    )
+    cbar = fig.colorbar(scatter, ax=ax, label=r"$\varphi$")
+    cbar.set_ticks([-1, -0.5, 0.0, 0.5, 1])
+
+    ax.set_ylabel(r"$|\langle \Gamma^{\xi} | \Delta \rangle|$ ($\mu$eV)")
+    ax.set_ylim(bottom=0)
+    ax.legend(frameon=False)
+    ax.set_xticks(filteredGammasDf.index)
+    if assignBasisMatricesLabels:
+      ax.set_xticklabels(
+        filteredGammasDf["basisMatricesLabel"],
+        rotation=-45,
+        ha="left",
+        rotation_mode="anchor",
+        fontsize=15,
+      )
+    else:
+      tickLabelLatex = filteredGammasDf["symmetry"].to_list()
+      for i in range(len(tickLabelLatex)):
+        tickLabelLatex[i] = rf"${tickLabelLatex[i]}$"
+      ax.set_xticklabels(tickLabelLatex)
+
+    ax.yaxis.set_major_locator(ticker.LinearLocator(4))
+    plt.show()
+
   # TODO: genralize this to arbitrary critiacl parameter i.e. Temperature, field etc.
   def plotCriticalTemperatures(
     self,
@@ -458,7 +519,7 @@ class GammaAndFillingPlotter:
     criticalThreshold: float = 5e-2,
   ):
     """
-    Plots a 2D graphs o critical temperatures for given symmetrized Gammas as a function of argument X,
+    Plots a 2D graphs of critical temperatures for given symmetrized Gammas as a function of argument X,
     where X is the first parameter specified in self.LoadGammas(xKeywords=(X, Y, Z))
     and Y is the second one.
     The third parameter, Z, specifies how many curves, corresponding to different values of Z, are plotted.
@@ -779,10 +840,10 @@ class GammaAndFillingPlotter:
       draw(axes[1, 0], gammaFiltered["gammaRe"], cmap_reim, norm_reim, rf"$\Re(\Delta_{{{iBand}{jBand}}})$")
       draw(axes[1, 1], gammaFiltered["gammaIm"], cmap_reim, norm_reim, rf"$\Im(\Delta_{{{iBand}{jBand}}})$")
 
-      filename = os.path.join(self.plotOutputPath, f"GammaRealSpace_i{iBand}_j{jBand}_band{band}_{postfix}.png")
+      filename = os.path.join(self.plotOutputPath, f"DeltaRealSpace_i{iBand}_j{jBand}_band{band}_{postfix}.png")
       fig.savefig(filename, bbox_inches="tight")
       plt.close()
-      logger.info(f"Plotted GammaRealSpace for i_band = {iBand}, j_band = {jBand} band = {band}")
+      logger.info(f"Plotted DeltaRealSpace for i_band = {iBand}, j_band = {jBand} band = {band}")
 
   def __isValidNeighbor(self, i_band: int, j_band: int, neighbor: int) -> bool:
     """

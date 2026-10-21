@@ -22,6 +22,7 @@
 # https://arxiv.org/abs/2508.05075
 
 import os
+import pathlib
 import subprocess
 import time
 
@@ -35,11 +36,12 @@ from scipy.interpolate import interp1d
 from scipy.optimize import differential_evolution
 from sklearn.metrics import mean_squared_error
 
-from Analyzer.DataReaderClass import *
-from Runner.RunnerConfigClass import *
+from Analyzer.DataHandlers.data_reader import DataReader
+from Runner.runner_config import RunnerConfig
 
 SCRATCH_PATH = os.getenv("SCRATCH")
 HOME_PATH = os.getenv("HOME")
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class DosFitter:
@@ -125,7 +127,7 @@ class DosFitter:
     self.__constructAndWriteGamma(gammas)
     # self.__changeFermiEnergy(eFermi)
     os.chdir(os.path.join(SCRATCH_PATH, self.runsDir))
-    result = subprocess.run(f"{os.path.join(HOME_PATH, 'LAO-STO', 'bin', 'POST_LAO_STO.x')}", shell=True, check=True)
+    result = subprocess.run(str(REPO_ROOT / "bin" / "POST_LAO_STO.x"), shell=True, check=True)
     self.dataReader.LoadDos(os.path.join(SCRATCH_PATH, self.runsDir, "OutputData", "DOS.dat"))
     result = subprocess.run(
       f"cp {os.path.join(SCRATCH_PATH, self.runsDir, 'OutputData', 'DOS.dat')} {os.path.join(SCRATCH_PATH, self.runsDir, 'DOS_train', f'DOS_{self.nEvals}.dat')}",
@@ -175,9 +177,10 @@ class DosFitter:
             print(" ", file=file)
 
   def __changeFermiEnergy(self, energy: float) -> None:
-    nml = f90nml.read("/home/jczarnecki/LAO-STO/input.nml")
+    inputNmlPath = str(REPO_ROOT / "input.nml")
+    nml = f90nml.read(inputNmlPath)
     nml["physical_params"]["E_Fermi"] = energy * 1000  # Convert eV to meV
-    nml.write("/home/jczarnecki/LAO-STO/input.nml", force=True)
+    nml.write(inputNmlPath, force=True)
 
   def __initializePlotParams(self):
     plt.rcParams["text.usetex"] = True

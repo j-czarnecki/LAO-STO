@@ -1,3 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lao-sto"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "matplotlib",
+    "scipy",
+    "sympy",
+    "f90nml",
+    "fortranformat",
+    "colorcet",
+    "scikit-learn",
+    "pyyaml",
+    "pandas",
+    "tqdm",
+]
+
+[project.scripts]
+analyzer = "PyScripts.main_analyzer:main"
+runner = "PyScripts.main_runner:main"
+fitter = "PyScripts.main_fitter:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["GroupTheory*", "Analyzer*", "Runner*", "Fitter*", "PyScripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["GroupTheory/test"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py310"
@@ -6,3 +40,9 @@ indent-width = 2
 [tool.ruff.format]
 preview = true
 indent-style = "space"
+
+[tool.ruff.lint]
+select = [
+  # isort
+  "I",
+]

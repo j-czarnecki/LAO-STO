@@ -23,7 +23,17 @@
 
 import numpy as np
 import sympy as sp
-from IPython.display import display
+
+import GroupTheory.operator_properties as operator_properties
+
+try:
+  from IPython.display import display
+except ImportError:
+  display = print
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class SymbolicSymmetryProjectorClass:
@@ -95,6 +105,17 @@ class SymbolicSymmetryProjectorClass:
 
     return diagonalizedProjections
 
+  def getOrthonormalizedProjectionsEigenproblemSolutions(
+    self, projectionsEigenproblemSolutions: dict[str, list[tuple[int, int, list[sp.Matrix]]]]
+  ) -> dict[str, list[tuple[int, int, list[sp.Matrix]]]]:
+    orthonormalizedEigenproblemSolutions = {}
+    for irrep in self.irrepsTuple:
+      eigenvectsSolutions = projectionsEigenproblemSolutions[irrep]
+      orthonormalizedEigenproblemSolutions[irrep] = operator_properties.orthonormalizeEigvectsSolutions(
+        eigenvectsSolutions
+      )
+    return orthonormalizedEigenproblemSolutions
+
   def displayProjectionsMetadata(self, diagonalizedProjections: dict[str, list[tuple[int, int, list[sp.Matrix]]]]):
     totalOutputStr: str = ""
     for irrep in self.irrepsTuple:
@@ -134,6 +155,6 @@ class SymbolicSymmetryProjectorClass:
 
   def __instantProjectionCheck(self, projection: sp.Matrix, irrep: str):
     """Checks corectness of single projection operator"""
-    if (projection**2 - projection) == np.zeros(projection.shape[0]):
+    if not operator_properties.isIndempotent(projection):
       display(projection**2 - projection)
       raise Exception(f"Projection for irrep {irrep} operator is not indempotent")

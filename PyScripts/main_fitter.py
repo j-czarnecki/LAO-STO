@@ -22,10 +22,13 @@
 # https://arxiv.org/abs/2508.05075
 
 import argparse
+import pathlib
 
 import yaml
 
-from Fitter.DosFitter import *
+from Fitter.dos_fitter import *
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def loadConfig(configPath):
@@ -35,7 +38,12 @@ def loadConfig(configPath):
 
 def main():
   parser = argparse.ArgumentParser()
-  parser.add_argument("--config", type=str, default="Fitter/fitConfig.yaml", help="Path to config file")
+  parser.add_argument(
+    "--config",
+    type=str,
+    default=str(REPO_ROOT / "Fitter" / "fitConfig.yaml"),
+    help="Path to config file",
+  )
   args = parser.parse_args()
 
   print("Args parsed", flush=True)

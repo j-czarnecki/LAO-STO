@@ -212,17 +212,6 @@ profile:
 		$(MAKE) -C $$dir profile; \
 	done
 
-# --- Python scripts calling ---
-analyze:
-	cd Analyzer && python3 mainAnalyzer.py && cd ..
-
-run_slurm:
-	cd Runner && python3 mainRunner.py && cd ..
-
-fit:
-	cd Analyzer && python3 DosFitter.py && cd ..
-
-
 # --- Cleaning ---
 clean_plots:
 	cd Plots && rm -rf *.png && cd ..

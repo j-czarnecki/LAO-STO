@@ -28,7 +28,6 @@ import re
 import f90nml
 import numpy as np
 import pandas as pd
-import shutil
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +189,8 @@ class DataReader:
       filePathGammaConverged = os.path.join(path, "OutputData", "Gamma_SC_final.dat")
       filePathGammaIter = os.path.join(path, "OutputData", "Gamma_SC_iter.dat")
     else:
-      filePathGammaConverged = os.path.join(path, "OutputData", "Gamma_real_space_transformed.dat")
+      # filePathGammaConverged = os.path.join(path, "OutputData", "Gamma_real_space_transformed.dat")
+      filePathGammaConverged = os.path.join(path, "OutputData", "Delta_real_space_transformed.dat")
 
     gammaDf = pd.DataFrame()
     # print(nml['physical_params'][xKeyword])

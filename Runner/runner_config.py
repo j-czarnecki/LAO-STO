@@ -39,7 +39,7 @@ class RunnerConfig:
                 ##### Partition name
                 #SBATCH -p cpu
                 ##### Name of job in queuing system
-                #SBATCH --job-name=same_sign
+                #SBATCH --job-name=diff_sign
                 #SBATCH --output=\"output.out\"    # Path to the standard output and error files relative to the working directory
                 """
       ),
@@ -214,7 +214,7 @@ class RunnerConfig:
         "gamma_k_calculation",
         OrderedDict([
           ("enable_gamma_k_calc", False),
-          ("path_to_run_dir_gamma_k", "/home/pwojcik/LAO-STO/"),
+          ("path_to_run_dir_gamma_k", ""),
           ("Nk_points_gamma_k", 700),
         ]),
       ),
@@ -222,16 +222,16 @@ class RunnerConfig:
         "transformation_calculation",
         OrderedDict([
           ("enable_transformation_calc", False),
-          ("path_to_run_dir_transformation", "/home/pwojcik/LAO-STO/"),
-          ("Nr_points_transformation", 100),
-          ("Nphi_points_transformation", 100),
+          ("path_to_run_dir_transformation", ""),
+          ("Nr_points_transformation", 500),
+          ("Nphi_points_transformation", 500),
         ]),
       ),
       (
         "projections_calculation",
         OrderedDict([
           ("enable_projections_calc", False),
-          ("path_to_run_dir_projections", "/home/pwojcik/LAO-STO/"),
+          ("path_to_run_dir_projections", ""),
           ("Nr_points_projections", 50),
           ("Nphi_points_projections", 50),
         ]),
@@ -267,7 +267,7 @@ class RunnerConfig:
   def getDosFitterYamlDict(self):
     fitConfig = {
       "runsDir": "KTO-SC/NicolasDosFitting/J2_0mT",
-      "dosExpPath": "/net/people/plgrid/plgjczarnecki/NicolasFit/J2_exp_0mT.dat",
+      "dosExpPath": "",
       "eMax": 0.25,
       "bounds": [
         [-0.3, 0.3],  # gamma1

@@ -27,12 +27,18 @@ import sys
 
 if os.path.exists("/net/home/pwojcik/.local/lib/python2.7/site-packages"):
   sys.path.insert(0, "/net/home/pwojcik/.local/lib/python2.7/site-packages")
+import pathlib
+
+import f90nml
+import numpy as np
 import yaml
-from OutputMocker import *
-from RunnerConfigClass import *
+
+from Runner.output_mocker import OutputMocker
+from Runner.runner_config import RunnerConfig
 
 SCRATCH_PATH = os.getenv("SCRATCH")
 HOME_PATH = os.getenv("HOME")
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class Runner(RunnerConfig):
@@ -68,7 +74,7 @@ class Runner(RunnerConfig):
     with open("job.sh", "w") as jobFile:
       print(self.jobHeader[machine], file=jobFile)
       print("cd " + newRunPath, file=jobFile)
-      print(os.path.join(runnerCwd, "..", "bin", "LAO_STO.x"), file=jobFile)
+      print(os.path.join(str(REPO_ROOT), "bin", "LAO_STO.x"), file=jobFile)
 
     # queue slurm job
     simulate = subprocess.run(["sbatch", "job.sh"])
@@ -94,7 +100,7 @@ class Runner(RunnerConfig):
 
       print("cd " + runDir, file=jobFile)
       print(
-        os.path.join(runnerCwd, "..", "bin", "POST_LAO_STO.x"),
+        os.path.join(str(REPO_ROOT), "bin", "POST_LAO_STO.x"),
         file=jobFile,
       )
 
@@ -112,7 +118,7 @@ class Runner(RunnerConfig):
     os.makedirs(os.path.join(SCRATCH_PATH, fitConfig["runsDir"], "DOS_train"), exist_ok=True)
     # A dummy charge dens file has to exists for postprocessing
     subprocess.run(
-      f"cp {os.path.join(HOME_PATH, 'LAO-STO', 'OutputData', 'Charge_dens_final.dat')} {os.path.join(SCRATCH_PATH, fitConfig['runsDir'], 'OutputData')}",
+      f"cp {str(REPO_ROOT / 'OutputData' / 'Charge_dens_final.dat')} {os.path.join(SCRATCH_PATH, fitConfig['runsDir'], 'OutputData')}",
       shell=True,
       check=True,
     )
@@ -141,7 +147,7 @@ class Runner(RunnerConfig):
     with open("job.sh", "w") as jobFile:
       print(self.jobHeader[machine], file=jobFile)
 
-      print(f"cd {os.path.join(HOME_PATH, 'LAO-STO')}", file=jobFile)
+      print(f"cd {str(REPO_ROOT)}", file=jobFile)
       print(
         f"python3 -m Fitter.mainFitter --config {os.path.join(fitConfig['runsDir'], 'fitConfig.yaml')}", file=jobFile
       )
@@ -195,7 +201,7 @@ class Runner(RunnerConfig):
 
       print("cd " + newRunPath, file=jobFile)
       print(
-        os.path.join(runnerCwd, "..", "bin", "POST_LAO_STO.x"),
+        os.path.join(str(REPO_ROOT), "bin", "POST_LAO_STO.x"),
         file=jobFile,
       )
 
