@@ -30,6 +30,7 @@ USE parameters
 USE logger
 USE utilities
 USE interaction_factory
+USE neighbours
 IMPLICIT NONE
 SAVE
 PRIVATE
@@ -149,12 +150,6 @@ CHARACTER(1000) :: path_to_run_dir_transformation = ""
 INTEGER(INT32) :: Nr_points_transformation
 INTEGER(INT32) :: Nphi_points_transformation
 
-!Projections calculation
-LOGICAL :: enable_projections_calc = .FALSE.
-CHARACTER(1000) :: path_to_run_dir_projections = ""
-INTEGER(INT32) :: Nr_points_projections
-INTEGER(INT32) :: Nphi_points_projections
-
 NAMELIST /physical_params/         &
 & T,                               &
 & t_D,                             &
@@ -251,12 +246,6 @@ NAMELIST /transformation_calculation/ &
 & path_to_run_dir_transformation,     &
 & Nr_points_transformation,           &
 & Nphi_points_transformation
-
-NAMELIST /projections_calculation/ &
-& enable_projections_calc,         &
-& path_to_run_dir_projections,     &
-& Nr_points_projections,           &
-& Nphi_points_projections
 
 CONTAINS
 SUBROUTINE GET_INPUT(nmlfile, sc_input)
@@ -604,18 +593,6 @@ SUBROUTINE GET_POSTPROCESSING_INPUT(nmlfile, post_input)
     post_input % transformation % Nphi_points = Nphi_points_transformation
   END IF
 
-  READ (9, NML=projections_calculation)
-  IF (enable_projections_calc) THEN
-    IF (Nr_points_projections .LE. 0) STOP "Nr_points_projections must be > 0"
-    IF (Nphi_points_projections .LE. 0) STOP "Nphi_points_projections must be > 0"
-    IF (path_to_run_dir_projections == "") STOP "path_to_run_dir_projections must not be empty"
-
-    post_input % projections % enable = enable_projections_calc
-    post_input % projections % path = path_to_run_dir_projections
-    post_input % projections % Nr_points = Nr_points_projections
-    post_input % projections % Nphi_points = Nphi_points_projections
-  END IF
-
   CLOSE (9)
 
 END SUBROUTINE GET_POSTPROCESSING_INPUT
@@ -624,12 +601,16 @@ SUBROUTINE GET_SAFE_GAMMA_SC(Gamma_SC, input_path, discretization)
   !! This subroutine tries to read the Gamma_SC file from self-consistent simulation, checking for final result first,
   !! then checking the latest iteration file, and logging an error if neither is found.
   TYPE(discretization_t), INTENT(IN) :: discretization
-  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(discretization % ORBITALS, &
-                                     & N_ALL_NEIGHBOURS, &
-                                     & SPINS, &
-                                     & SPINS, &
-                                     & discretization % derived % LAYER_COUPLINGS, &
-                                     & discretization % SUBBANDS) !! Gamma array to be filled
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
+                                        & discretization % derived % DIM_POSITIVE_K, &
+                                        & discretization % derived % DIM_POSITIVE_K, &
+                                        & discretization % SUBBANDS)
+#else
+  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(discretization % derived % DIM_POSITIVE_K, &
+                                        & discretization % derived % DIM_POSITIVE_K, &
+                                        & discretization % SUBBANDS)
+#endif
   CHARACTER(LEN=*), INTENT(IN) :: input_path !! input path in which to look for the Gamma file
   LOGICAL :: file_exists !! whether the file exists or not
 
@@ -657,8 +638,8 @@ SUBROUTINE GET_GAMMA_SC(Gamma_SC, path, discretization)
   !! User should check if the file exists before calling this subroutine
   CHARACTER(LEN=*), INTENT(IN) :: path !! path from which to read Gamma file
   TYPE(discretization_t), INTENT(IN) :: discretization
-#ifndef BAND_BASIS
-  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                         & discretization % derived % DIM_POSITIVE_K, &
                                         & discretization % derived % DIM_POSITIVE_K, &
                                         & discretization % SUBBANDS)
@@ -677,10 +658,10 @@ SUBROUTINE GET_GAMMA_SC(Gamma_SC, path, discretization)
 
   OPEN (unit=9, FILE=path, FORM="FORMATTED", ACTION="READ", STATUS="OLD")
   READ (9, *) !! Skip header
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   DO i_band = 1, discretization % derived % DIM_POSITIVE_K
     DO j_band = 1, discretization % derived % DIM_POSITIVE_K
-      DO neigh = 1, N_ALL_NEIGHBOURS + N_NEIGHBOURS
+      DO neigh = 0, N_ALL_NEIGHBOURS_UNIT_CELL
         READ (9, output_format) band_read, i_band_read, j_band_read, neigh_read, Gamma_re, Gamma_im
         IF (neigh_read .NE. neigh) THEN
           WRITE (log_string, *) "Error reading Gamma_SC file: neighbour index mismatch"

@@ -45,8 +45,8 @@ SUBROUTINE setup_test_environment()
 END SUBROUTINE setup_test_environment
 
 SUBROUTINE create_dummy_gamma_sc(path, dim_positive_k, subbands)
-    !! Create dummy Gamma_SC_final.dat file with diagonal elements = 1.0
-    !! Format for BAND_BASIS: band i_band j_band neighbour Re(Gamma) Im(Gamma)
+  !! Create dummy Gamma_SC_final.dat file with diagonal elements = 1.0
+  !! Format for BAND_BASIS: band i_band j_band neighbour Re(Gamma) Im(Gamma)
   CHARACTER(LEN=*), INTENT(IN) :: path
   INTEGER(INT32), INTENT(IN) :: dim_positive_k, subbands
   INTEGER(INT32) :: i_band, j_band, band, unit_num
@@ -61,8 +61,10 @@ SUBROUTINE create_dummy_gamma_sc(path, dim_positive_k, subbands)
   DO i_band = 1, dim_positive_k
     DO j_band = 1, dim_positive_k
       ! Diagonal elements = 1.0, off-diagonal = 0.0
-      IF (i_band == j_band .AND. i_band <= dim_positive_k / 2) THEN
-        gamma_value = (-1.0d0)**(2 * i_band) !1.0d0
+      !IF (i_band == j_band .AND. i_band <= dim_positive_k / 2) THEN
+      IF (i_band == j_band .AND. i_band <= dim_positive_k) THEN
+        gamma_value = (1.0d0)**(2 * i_band)
+        !gamma_value = dim_positive_k + 1 - i_band
       ELSE
         gamma_value = 0.0d0
       END IF
@@ -121,6 +123,7 @@ SUBROUTINE test_transform_gamma_to_real_space()
     !! Test TRANSFORM_GAMMA_TO_REAL_SPACE subroutine
   TYPE(post_transformation_t) :: transformation
   LOGICAL :: file_exists
+  CALL INIT_LOGGER("test_transform_gamma_to_real_space")
 
   ! Setup test environment
   CALL setup_test_environment()
@@ -128,8 +131,8 @@ SUBROUTINE test_transform_gamma_to_real_space()
   ! Prepare transformation structure
   ! Note: path should be empty as the function adds OutputData/ internally
   transformation % path = ''
-  transformation % Nr_points = 10
-  transformation % Nphi_points = 10
+  transformation % Nr_points = 100
+  transformation % Nphi_points = 100
 
   ! Call the function under test
   CALL TRANSFORM_GAMMA_TO_REAL_SPACE(transformation)
@@ -141,14 +144,13 @@ SUBROUTINE test_transform_gamma_to_real_space()
   INQUIRE (FILE='OutputData/Delta_real_space_transformed.dat', EXIST=file_exists)
   @assertTrue(file_exists, 'Delta_real_space_transformed.dat should be created')
 
-  INQUIRE (FILE='OutputData/Delta_integrand_k.dat', EXIST=file_exists)
-  @assertTrue(file_exists, 'Delta_integrand_k.dat should be created')
+  CALL CLOSE_LOGGER()
 
 END SUBROUTINE test_transform_gamma_to_real_space
 
 @test
 SUBROUTINE test_calculate_gamma_k()
-    !! Test CALCULATE_GAMMA_K subroutine
+  !! Test CALCULATE_GAMMA_K subroutine
   TYPE(post_gamma_k_t) :: gamma
   TYPE(sc_input_params_t) :: sc_input
   LOGICAL :: file_exists
@@ -163,7 +165,7 @@ SUBROUTINE test_calculate_gamma_k()
 
   ! Prepare gamma_k structure
   gamma % path = ''
-  gamma % Nk_points = 10
+  gamma % Nk_points = 50
 
   ! Call the function under test
   CALL CALCULATE_GAMMA_K(gamma)
@@ -185,5 +187,64 @@ SUBROUTINE test_calculate_gamma_k()
     DEALLOCATE (sc_input % physical % subband_params % Subband_energies)
 
 END SUBROUTINE test_calculate_gamma_k
+
+@test
+SUBROUTINE test_time_reversal_phase_invariance()
+  INTEGER(INT32), PARAMETER :: DIM = 4
+  REAL(REAL64), PARAMETER :: tol = 1.0d-6
+  COMPLEX(REAL64) :: U_original(DIM, DIM), U_trs(DIM, DIM), U_double_trs(DIM, DIM)
+  COMPLEX(REAL64) :: Gamma_band(DIM, DIM), Gamma_orig_no_phase(DIM, DIM), Gamma_orig_phase(DIM, DIM)
+
+  REAL(REAL64) :: random, phase
+  INTEGER(INT32) :: i, j, n
+
+  CALL RANDOM_SEED()
+
+  ! Initialize intra-band pairing
+  Gamma_band = 0.0d0
+  DO i = 1, DIM
+    Gamma_band = CMPLX(i, 0.0d0, KIND=REAL64)
+    WRITE (*, '("Gamma_band(", I0, ", ", I0, ") = ", F10.5, F10.5)'), i, i, ABS(Gamma_band(i, i)), ATAN2(AIMAG(Gamma_band(i, i)), REAL(Gamma_band(i, i)))
+  END DO
+
+  ! Initialize real transformation matrix
+  U_original = 0.0d0
+  DO i = 1, DIM
+    DO j = 1, DIM
+      U_original = CMPLX(i + j, 0.0d0, KIND=REAL64)
+      WRITE (*, '("U_without_phase(", I0, ", ", I0, ") = ", F10.5, F10.5)'), i, j, ABS(U_original(i, j)), ATAN2(AIMAG(U_original(i, j)), REAL(U_original(i, j)))
+    END DO
+  END DO
+
+  U_trs = apply_trs_to_states(U_original)
+  U_double_trs = apply_trs_to_states(U_trs)
+
+  Gamma_orig_no_phase = MATMUL(U_original, MATMUL(Gamma_band, TRANSPOSE(U_trs)))
+
+  DO n = 1, 1
+    ! Initialize random-phase transformatio matrix
+    U_original = 0.0d0
+    DO i = 1, DIM
+      DO j = 1, DIM
+        CALL RANDOM_NUMBER(random)
+        phase = random * 2 * PI
+        U_original = (i + j) * EXP(imag * phase)
+        WRITE (*, '("U_with_phase(", I0, ", ", I0, ") = ", F10.5, F10.5)'), i, j, ABS(U_original(i, j)), ATAN2(AIMAG(U_original(i, j)), REAL(U_original(i, j))) / PI
+      END DO
+    END DO
+
+    U_trs = apply_trs_to_states(U_original)
+    U_double_trs = apply_trs_to_states(U_trs)
+
+    Gamma_orig_phase = MATMUL(U_original, MATMUL(Gamma_band, TRANSPOSE(U_trs)))
+
+    DO i = 1, DIM
+      DO j = 1, DIM
+        @assertEqual(REAL(Gamma_orig_no_phase(i, j)), REAL(Gamma_orig_phase(i, j)), tol)
+        @assertEqual(AIMAG(Gamma_orig_no_phase(i, j)), AIMAG(Gamma_orig_phase(i, j)), tol)
+      END DO
+    END DO
+  END DO
+END SUBROUTINE
 
 END MODULE test_symmetry

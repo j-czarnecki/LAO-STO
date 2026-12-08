@@ -1409,9 +1409,10 @@ SUBROUTINE test_compute_sc()
   LOGICAL :: Was_checked(sc_input % discretization % derived % DIM, sc_input % discretization % derived % DIM)
   TYPE(entry_check_t), ALLOCATABLE :: Checks(:)
 
+  REAL(REAL64), PARAMETER :: gamma_onsite = 5.
   REAL(REAL64), PARAMETER :: gamma_nearest = 1.
   REAL(REAL64), PARAMETER :: gamma_next = 3.
-  COMPLEX(REAL64) :: Gamma_SC(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+  COMPLEX(REAL64) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                             & sc_input % discretization % derived % DIM_POSITIVE_K, &
                             & sc_input % discretization % derived % DIM_POSITIVE_K) !! Superconducting energies
 
@@ -1471,7 +1472,8 @@ SUBROUTINE test_compute_sc()
 
           row_gamma = orb + spin * TBA_DIM + current_lat_block
           col_gamma = orb + spin_inv * TBA_DIM + current_lat_block
-          DO neigh = N_NEAREST_NEIGHBOURS + 1, N_ALL_NEIGHBOURS + N_NEIGHBOURS
+          Gamma_SC(0, row_gamma, col_gamma) = (-1)**spin * gamma_onsite
+          DO neigh = N_NEAREST_NEIGHBOURS + 1, N_ALL_NEIGHBOURS_UNIT_CELL
             Gamma_SC(neigh, row_gamma, col_gamma) = (-1)**spin * gamma_next
           END DO
 
@@ -1507,19 +1509,19 @@ SUBROUTINE test_compute_sc()
                  entry_check_t(3 + ORBITALS + TBA_DIM, DIM_POSITIVE_K + 3, -gamma_nearest * CONJG(exp_sum_nearest)), &
                  !Next nearest neighbours
                  ! ==== up - down ====
-                 entry_check_t(1, DIM_POSITIVE_K + TBA_DIM + 1, gamma_next * exp_sum_next), &
-                 entry_check_t(2, DIM_POSITIVE_K + TBA_DIM + 2, gamma_next * exp_sum_next), &
-                 entry_check_t(3, DIM_POSITIVE_K + TBA_DIM + 3, gamma_next * exp_sum_next), &
-                 entry_check_t(1 + ORBITALS, DIM_POSITIVE_K + TBA_DIM + ORBITALS + 1, gamma_next * exp_sum_next), &
-                 entry_check_t(2 + ORBITALS, DIM_POSITIVE_K + TBA_DIM + ORBITALS + 2, gamma_next * exp_sum_next), &
-                 entry_check_t(3 + ORBITALS, DIM_POSITIVE_K + TBA_DIM + ORBITALS + 3, gamma_next * exp_sum_next), &
+                 entry_check_t(1, DIM_POSITIVE_K + TBA_DIM + 1, gamma_onsite + gamma_next * exp_sum_next), &
+                 entry_check_t(2, DIM_POSITIVE_K + TBA_DIM + 2, gamma_onsite + gamma_next * exp_sum_next), &
+                 entry_check_t(3, DIM_POSITIVE_K + TBA_DIM + 3, gamma_onsite + gamma_next * exp_sum_next), &
+                 entry_check_t(1 + ORBITALS, DIM_POSITIVE_K + TBA_DIM + ORBITALS + 1, gamma_onsite + gamma_next * exp_sum_next), &
+                 entry_check_t(2 + ORBITALS, DIM_POSITIVE_K + TBA_DIM + ORBITALS + 2, gamma_onsite + gamma_next * exp_sum_next), &
+                 entry_check_t(3 + ORBITALS, DIM_POSITIVE_K + TBA_DIM + ORBITALS + 3, gamma_onsite + gamma_next * exp_sum_next), &
                  ! ==== down - up ====
-                 entry_check_t(1 + TBA_DIM, DIM_POSITIVE_K + 1, -gamma_next * exp_sum_next), &
-                 entry_check_t(2 + TBA_DIM, DIM_POSITIVE_K + 2, -gamma_next * exp_sum_next), &
-                 entry_check_t(3 + TBA_DIM, DIM_POSITIVE_K + 3, -gamma_next * exp_sum_next), &
-                 entry_check_t(1 + ORBITALS + TBA_DIM, DIM_POSITIVE_K + ORBITALS + 1, -gamma_next * exp_sum_next), &
-                 entry_check_t(2 + ORBITALS + TBA_DIM, DIM_POSITIVE_K + ORBITALS + 2, -gamma_next * exp_sum_next), &
-                 entry_check_t(3 + ORBITALS + TBA_DIM, DIM_POSITIVE_K + ORBITALS + 3, -gamma_next * exp_sum_next)]
+                 entry_check_t(1 + TBA_DIM, DIM_POSITIVE_K + 1, -gamma_onsite - gamma_next * exp_sum_next), &
+                 entry_check_t(2 + TBA_DIM, DIM_POSITIVE_K + 2, -gamma_onsite - gamma_next * exp_sum_next), &
+                 entry_check_t(3 + TBA_DIM, DIM_POSITIVE_K + 3, -gamma_onsite - gamma_next * exp_sum_next), &
+                 entry_check_t(1 + ORBITALS + TBA_DIM, DIM_POSITIVE_K + ORBITALS + 1, -gamma_onsite - gamma_next * exp_sum_next), &
+                 entry_check_t(2 + ORBITALS + TBA_DIM, DIM_POSITIVE_K + ORBITALS + 2, -gamma_onsite - gamma_next * exp_sum_next), &
+                 entry_check_t(3 + ORBITALS + TBA_DIM, DIM_POSITIVE_K + ORBITALS + 3, -gamma_onsite - gamma_next * exp_sum_next)]
 
         Hamiltonian = CMPLX(0., 0., KIND=REAL64)
         CALL COMPUTE_SC(Hamiltonian, kx, ky, Gamma_SC, sc_input % discretization)
@@ -1573,6 +1575,7 @@ SUBROUTINE test_compute_sc_band()
   LOGICAL :: Was_checked(sc_input % discretization % derived % DIM, sc_input % discretization % derived % DIM)
   TYPE(entry_check_t), ALLOCATABLE :: Checks(:)
 
+  REAL(REAL64), PARAMETER :: gamma_onsite = 5.
   REAL(REAL64), PARAMETER :: gamma_nearest = 1.
   REAL(REAL64), PARAMETER :: gamma_next = 3.
   COMPLEX(REAL64) :: Gamma_SC(sc_input % discretization % derived % DIM_POSITIVE_K, &

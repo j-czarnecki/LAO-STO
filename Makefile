@@ -35,10 +35,26 @@ CXX = g++
 
 LIB_OPENMP = -qopenmp -qmkl
 
+# Define the allowed valid modes
+VALID_MODES = HELICAL_BASIS SPIN_ORBITAL_BASIS TRANSFORM_BASIS
+
 # Preprocessor flags (optional, pass via command line)
-BAND_BASIS ?= 0
-ifeq ($(BAND_BASIS),1)
-	PREPROC_FLAGS = -DBAND_BASIS
+BASIS_MODE ?= SPIN_ORBITAL_BASIS
+
+# Check if the provided BASIS_MODE is in the list of valid modes
+ifeq ($(filter $(BASIS_MODE),$(VALID_MODES)),)
+  $(error Invalid BASIS_MODE '$(BASIS_MODE)'. Allowed values are: $(VALID_MODES))
+endif
+
+PREPROC_FLAGS = -DSPIN_ORBITAL_BASIS=1 \
+								-DHELICAL_BASIS=2 \
+								-DTRANSFORM_BASIS=3 \
+								-DBASIS_MODE=$(BASIS_MODE)
+
+
+LONG_RANGE_PAIRING ?= FALSE
+ifeq ($(LONG_RANGE_PAIRING), TRUE)
+	PREPROC_FLAGS += -DLONG_RANGE_PAIRING
 endif
 
 #Standard performance flags
@@ -230,110 +246,120 @@ clean:
 	done
 
 ########### Dependencies
-$(OBJ_DIR)/main/main.o: $(OBJ_DIR)/physical/src/hamiltonians.o \
-									 $(OBJ_DIR)/physical/src/parameters.o \
-									 $(OBJ_DIR)/physical/src/utilities.o \
-									 $(OBJ_DIR)/input_output/src/writers.o \
-									 $(OBJ_DIR)/input_output/src/reader.o \
-									 $(OBJ_DIR)/self_consistency/broydenV2.o \
-									 $(OBJ_DIR)/integrate/src/local_integrand.o \
-									 $(OBJ_DIR)/integrate/src/integrate.o \
-									 $(OBJ_DIR)/self_consistency/self_consistency.o \
-									 $(OBJ_DIR)/input_output/src/logger.o \
-									 $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/main/main.o: $(OBJ_DIR)/input_output/src/logger.o \
+                        $(OBJ_DIR)/input_output/src/reader.o \
+                        $(OBJ_DIR)/input_output/src/writers.o \
+                        $(OBJ_DIR)/integrate/src/integrate.o \
+                        $(OBJ_DIR)/integrate/src/local_integrand.o \
+                        $(OBJ_DIR)/physical/src/hamiltonians.o \
+                        $(OBJ_DIR)/physical/src/interaction_factory.o \
+                        $(OBJ_DIR)/physical/src/neighbours.o \
+                        $(OBJ_DIR)/physical/src/parameters.o \
+                        $(OBJ_DIR)/physical/src/utilities.o \
+                        $(OBJ_DIR)/self_consistency/broydenV2.o \
+                        $(OBJ_DIR)/self_consistency/self_consistency.o \
+                        $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/main_post/main_postprocessing.o: $(OBJ_DIR)/physical/src/hamiltonians.o \
-																  $(OBJ_DIR)/physical/src/parameters.o \
-																  $(OBJ_DIR)/physical/src/utilities.o \
-																  $(OBJ_DIR)/input_output/src/writers.o \
-																  $(OBJ_DIR)/input_output/src/reader.o \
-																  $(OBJ_DIR)/integrate/src/local_integrand.o \
-																  $(OBJ_DIR)/postprocessing/src/energy.o \
-																  $(OBJ_DIR)/postprocessing/src/symmetry.o \
-																  $(OBJ_DIR)/postprocessing/src/topology.o \
-																  $(OBJ_DIR)/input_output/src/logger.o
+$(OBJ_DIR)/main_post/main_postprocessing.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                            $(OBJ_DIR)/input_output/src/reader.o \
+                                            $(OBJ_DIR)/input_output/src/writers.o \
+                                            $(OBJ_DIR)/integrate/src/local_integrand.o \
+                                            $(OBJ_DIR)/physical/src/hamiltonians.o \
+                                            $(OBJ_DIR)/physical/src/parameters.o \
+                                            $(OBJ_DIR)/physical/src/utilities.o \
+                                            $(OBJ_DIR)/postprocessing/src/energy.o \
+                                            $(OBJ_DIR)/postprocessing/src/symmetry.o \
+                                            $(OBJ_DIR)/postprocessing/src/topology.o \
+                                            $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/chern.o: $(OBJ_DIR)/physical/src/hamiltonians.o \
-									  $(OBJ_DIR)/physical/src/parameters.o \
-									  $(OBJ_DIR)/physical/src/utilities.o \
-									  $(OBJ_DIR)/input_output/src/writers.o \
-									  $(OBJ_DIR)/input_output/src/reader.o \
-									  $(OBJ_DIR)/integrate/src/local_integrand.o
-
-$(OBJ_DIR)/physical/src/utilities.o: $(OBJ_DIR)/physical/src/parameters.o \
-									 $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/physical/src/utilities.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                     $(OBJ_DIR)/physical/src/parameters.o \
+                                     $(OBJ_DIR)/types/types.o
 
 $(OBJ_DIR)/physical/src/parameters.o:
 
 $(OBJ_DIR)/types/types.o: $(OBJ_DIR)/physical/src/parameters.o
 
-$(OBJ_DIR)/physical/src/hamiltonians.o: $(OBJ_DIR)/physical/src/utilities.o \
-								           $(OBJ_DIR)/physical/src/parameters.o \
-								           $(OBJ_DIR)/input_output/src/reader.o \
-								           $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/physical/src/hamiltonians.o: $(OBJ_DIR)/physical/src/neighbours.o \
+                                        $(OBJ_DIR)/physical/src/parameters.o \
+                                        $(OBJ_DIR)/physical/src/utilities.o \
+                                        $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/input_output/src/writers.o: $(OBJ_DIR)/physical/src/parameters.o \
-						          $(OBJ_DIR)/input_output/src/reader.o \
-						          $(OBJ_DIR)/types/types.o \
-						          $(OBJ_DIR)/physical/src/utilities.o
+$(OBJ_DIR)/input_output/src/writers.o: $(OBJ_DIR)/input_output/src/reader.o \
+                                       $(OBJ_DIR)/physical/src/neighbours.o \
+                                       $(OBJ_DIR)/physical/src/parameters.o \
+                                       $(OBJ_DIR)/physical/src/utilities.o \
+                                       $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/input_output/src/reader.o: $(OBJ_DIR)/physical/src/parameters.o \
-								     $(OBJ_DIR)/physical/src/utilities.o \
-						         $(OBJ_DIR)/input_output/src/logger.o \
-						         $(OBJ_DIR)/types/types.o \
-						         $(OBJ_DIR)/physical/src/interaction_factory.o
+$(OBJ_DIR)/input_output/src/reader.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                      $(OBJ_DIR)/physical/src/interaction_factory.o \
+                                      $(OBJ_DIR)/physical/src/neighbours.o \
+                                      $(OBJ_DIR)/physical/src/parameters.o \
+                                      $(OBJ_DIR)/physical/src/utilities.o \
+                                      $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/integrate/src/local_integrand.o: $(OBJ_DIR)/physical/src/parameters.o \
-										          $(OBJ_DIR)/physical/src/utilities.o \
-										          $(OBJ_DIR)/physical/src/hamiltonians.o \
-										          $(OBJ_DIR)/input_output/src/writers.o \
-										          $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/integrate/src/local_integrand.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                            $(OBJ_DIR)/physical/src/hamiltonians.o \
+                                            $(OBJ_DIR)/physical/src/neighbours.o \
+                                            $(OBJ_DIR)/physical/src/parameters.o \
+                                            $(OBJ_DIR)/physical/src/utilities.o \
+                                            $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/integrate/src/integrate.o: $(OBJ_DIR)/physical/src/parameters.o \
-							          $(OBJ_DIR)/integrate/src/local_integrand.o \
-							          $(OBJ_DIR)/input_output/src/logger.o \
-							          $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/integrate/src/integrate.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                      $(OBJ_DIR)/integrate/src/local_integrand.o \
+                                      $(OBJ_DIR)/physical/src/neighbours.o \
+                                      $(OBJ_DIR)/physical/src/parameters.o \
+                                      $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/postprocessing/src/energy.o: $(OBJ_DIR)/physical/src/hamiltonians.o \
-									            $(OBJ_DIR)/physical/src/parameters.o \
-									            $(OBJ_DIR)/physical/src/utilities.o \
-									            $(OBJ_DIR)/input_output/src/writers.o \
-									            $(OBJ_DIR)/input_output/src/reader.o \
-									            $(OBJ_DIR)/integrate/src/local_integrand.o \
-									            $(OBJ_DIR)/self_consistency/self_consistency.o \
-									            $(OBJ_DIR)/input_output/src/logger.o \
-									            $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/postprocessing/src/energy.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                        $(OBJ_DIR)/input_output/src/reader.o \
+                                        $(OBJ_DIR)/input_output/src/writers.o \
+                                        $(OBJ_DIR)/integrate/src/local_integrand.o \
+                                        $(OBJ_DIR)/physical/src/hamiltonians.o \
+                                        $(OBJ_DIR)/physical/src/neighbours.o \
+                                        $(OBJ_DIR)/physical/src/parameters.o \
+                                        $(OBJ_DIR)/physical/src/utilities.o \
+                                        $(OBJ_DIR)/self_consistency/self_consistency.o \
+                                        $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/postprocessing/src/symmetry.o: $(OBJ_DIR)/physical/src/hamiltonians.o \
-									            $(OBJ_DIR)/physical/src/parameters.o \
-									            $(OBJ_DIR)/physical/src/utilities.o \
-									            $(OBJ_DIR)/input_output/src/writers.o \
-									            $(OBJ_DIR)/input_output/src/reader.o \
-									            $(OBJ_DIR)/integrate/src/local_integrand.o \
-									            $(OBJ_DIR)/self_consistency/self_consistency.o \
-									            $(OBJ_DIR)/input_output/src/logger.o \
-									            $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/postprocessing/src/symmetry.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                          $(OBJ_DIR)/input_output/src/reader.o \
+                                          $(OBJ_DIR)/input_output/src/writers.o \
+                                          $(OBJ_DIR)/integrate/src/integrate.o \
+                                          $(OBJ_DIR)/integrate/src/local_integrand.o \
+                                          $(OBJ_DIR)/physical/src/hamiltonians.o \
+                                          $(OBJ_DIR)/physical/src/neighbours.o \
+                                          $(OBJ_DIR)/physical/src/parameters.o \
+                                          $(OBJ_DIR)/physical/src/utilities.o \
+                                          $(OBJ_DIR)/self_consistency/self_consistency.o \
+                                          $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/postprocessing/src/topology.o: $(OBJ_DIR)/physical/src/hamiltonians.o \
-									            $(OBJ_DIR)/physical/src/parameters.o \
-									            $(OBJ_DIR)/physical/src/utilities.o \
-									            $(OBJ_DIR)/input_output/src/writers.o \
-									            $(OBJ_DIR)/input_output/src/reader.o \
-									            $(OBJ_DIR)/integrate/src/local_integrand.o \
-									            $(OBJ_DIR)/self_consistency/self_consistency.o \
-									            $(OBJ_DIR)/input_output/src/logger.o \
-									            $(OBJ_DIR)/types/types.o
+$(OBJ_DIR)/postprocessing/src/topology.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                          $(OBJ_DIR)/input_output/src/reader.o \
+                                          $(OBJ_DIR)/input_output/src/writers.o \
+                                          $(OBJ_DIR)/integrate/src/local_integrand.o \
+                                          $(OBJ_DIR)/physical/src/hamiltonians.o \
+                                          $(OBJ_DIR)/physical/src/parameters.o \
+                                          $(OBJ_DIR)/physical/src/utilities.o \
+                                          $(OBJ_DIR)/self_consistency/self_consistency.o \
+                                          $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/self_consistency/self_consistency.o: $(OBJ_DIR)/physical/src/parameters.o \
-															 $(OBJ_DIR)/input_output/src/reader.o \
-															 $(OBJ_DIR)/input_output/src/logger.o \
-															 $(OBJ_DIR)/types/types.o \
-															 $(OBJ_DIR)/input_output/src/writers.o
+$(OBJ_DIR)/self_consistency/self_consistency.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                                $(OBJ_DIR)/input_output/src/reader.o \
+                                                $(OBJ_DIR)/input_output/src/writers.o \
+                                                $(OBJ_DIR)/physical/src/neighbours.o \
+                                                $(OBJ_DIR)/physical/src/parameters.o \
+                                                $(OBJ_DIR)/types/types.o
 
-$(OBJ_DIR)/physical/src/interaction_factory.o: $(OBJ_DIR)/physical/src/parameters.o \
-																							 $(OBJ_DIR)/physical/src/utilities.o \
-																							 $(OBJ_DIR)/types/types.o \
-																							 $(OBJ_DIR)/input_output/src/logger.o
-
+$(OBJ_DIR)/physical/src/interaction_factory.o: $(OBJ_DIR)/input_output/src/logger.o \
+                                               $(OBJ_DIR)/physical/src/parameters.o \
+                                               $(OBJ_DIR)/physical/src/utilities.o \
+                                               $(OBJ_DIR)/types/types.o
 
 $(OBJ_DIR)/input_output/src/logger.o:
+
+$(OBJ_DIR)/input_output/src/macros_def.o:
+
+$(OBJ_DIR)/physical/src/neighbours.o:
+
+$(OBJ_DIR)/self_consistency/broydenV2.o:

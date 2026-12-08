@@ -30,6 +30,7 @@ USE reader
 USE logger
 USE types
 USE writers
+USE neighbours
 IMPLICIT NONE
 CONTAINS
 
@@ -42,13 +43,15 @@ SUBROUTINE SET_GAMMA_INITIAL(Gamma_SC, J_tensor_crs, gamma_start_nearest, gamma_
   IMPLICIT NONE
   TYPE(discretization_t), INTENT(IN) :: discretization !! Discretization parameters used in calculations
   TYPE(crs_matrix_t), INTENT(IN) :: J_tensor_crs !! Interaction tensor for superconducting coupling
+  !TODO: Currently lets assume that onsite pairing is zero and is not implemented.
+  ! Nevertheless, it should be added in the future as gamma_start_onsite.
   REAL(REAL64), INTENT(IN) :: gamma_start_nearest, gamma_start_next !! Starting value of superconducting coupling for nearest neighbours and next neighbours
-#ifndef BAND_BASIS
-  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % SUBBANDS)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % SUBBANDS)
@@ -69,13 +72,14 @@ SUBROUTINE SET_GAMMA_INITIAL(Gamma_SC, J_tensor_crs, gamma_start_nearest, gamma_
     !! If he row pointer are the same, it means that i-th row consists of zeros only
     IF (J_tensor_crs % Row_indices(i + 1) .NE. J_tensor_crs % Row_indices(i)) THEN
       Dematricized_indices = get_dematricized_indeces(i, discretization % derived % DIM_POSITIVE_K)
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
       Degrees_of_freedom_row = get_degress_of_freedom_from_index(Dematricized_indices(1), discretization)
       spin_sign = (-1)**(Degrees_of_freedom_row(3))
-      Gamma_SC(:N_NEAREST_NEIGHBOURS, Dematricized_indices(1), Dematricized_indices(2), :) = gamma_start_nearest * spin_sign
-      Gamma_SC(N_NEAREST_NEIGHBOURS + 1:N_ALL_NEIGHBOURS + N_NEIGHBOURS, Dematricized_indices(1), Dematricized_indices(2), :) = gamma_start_next * spin_sign
-#else
-      Gamma_SC(Dematricized_indices(1), Dematricized_indices(2), :) = gamma_start_nearest * (-1.0)**(Dematricized_indices(1))
+      Gamma_SC(1:N_NEAREST_NEIGHBOURS, Dematricized_indices(1), Dematricized_indices(2), :) = gamma_start_nearest * spin_sign
+      Gamma_SC(N_NEAREST_NEIGHBOURS + 1:N_ALL_NEIGHBOURS_UNIT_CELL, Dematricized_indices(1), Dematricized_indices(2), :) = gamma_start_next * spin_sign
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
+      ! TODO: The sign should be controlled at input
+      Gamma_SC(Dematricized_indices(1), Dematricized_indices(2), :) = gamma_start_nearest !* (-1.0)**(Dematricized_indices(1))
 #endif
     END IF
   END DO
@@ -85,95 +89,22 @@ SUBROUTINE SET_GAMMA_INITIAL(Gamma_SC, J_tensor_crs, gamma_start_nearest, gamma_
 
 END SUBROUTINE SET_GAMMA_INITIAL
 
-SUBROUTINE GET_GAMMAS_FROM_DELTAS(Gamma_SC, Delta, discretization, nearest_interorb_multiplier, next_interorb_multiplier)
-  IMPLICIT NONE
-  TYPE(discretization_t), INTENT(IN) :: discretization
-  COMPLEX(REAL64), INTENT(INOUT) :: Gamma_SC(discretization % ORBITALS, N_ALL_NEIGHBOURS, SPINS, SPINS, discretization % derived % LAYER_COUPLINGS, discretization % SUBBANDS)
-  COMPLEX(REAL64), INTENT(IN) :: Delta(discretization % ORBITALS, N_ALL_NEIGHBOURS, SPINS, SPINS, discretization % derived % LAYER_COUPLINGS, discretization % SUBBANDS)
-  REAL(REAL64), INTENT(IN) :: nearest_interorb_multiplier, next_interorb_multiplier
-
-  INTEGER(INT32) :: band, spin1, spin2, n, lat, orb, orb_prime, band_prime
-
-  !Gamma calculation
-  DO band = 1, discretization % SUBBANDS
-    DO spin1 = 1, SPINS   !Loop over spin coupling up-down or down-up
-      DO spin2 = 1, SPINS
-        DO n = 1, N_NEIGHBOURS !Loop over neighbours
-          DO lat = 1, discretization % derived % LAYER_COUPLINGS !Loop over LAYER_COUPLINGS to include Ti1-Ti2 and Ti2-Ti1 coupling
-            DO orb = 1, discretization % ORBITALS
-
-              Gamma_SC(orb, n, spin1, spin2, lat, band) = -0.5 * Delta(orb, n, spin1, spin2, lat, band)
-              ! To get same critical temperature in all orbitals
-              DO orb_prime = 1, discretization % ORBITALS
-                IF (orb .NE. orb_prime) THEN
-                  Gamma_SC(orb, n, spin1, spin2, lat, band) = Gamma_SC(orb, n, spin1, spin2, lat, band) - 0.5 * nearest_interorb_multiplier * Delta(orb_prime, n, spin1, spin2, lat, band)
-                END IF
-              END DO
-              !To get same critical temperature in all subbands
-              DO band_prime = 1, discretization % SUBBANDS
-                IF (band .NE. band_prime) THEN
-                  DO orb_prime = 1, discretization % ORBITALS
-                    Gamma_SC(orb, n, spin1, spin2, lat, band) = Gamma_SC(orb, n, spin1, spin2, lat, band) - 0.5 * nearest_interorb_multiplier / 10.0d0 * Delta(orb_prime, n, spin1, spin2, lat, band_prime)
-                  END DO
-                END IF
-              END DO
-
-            END DO
-          END DO
-        END DO
-      END DO
-    END DO
-  END DO
-  !Gamma for next nearest neighbours pairing
-  DO band = 1, discretization % SUBBANDS
-    DO spin1 = 1, SPINS   !Loop over spin coupling up-down or down-up
-      DO spin2 = 1, SPINS
-        DO n = N_NEIGHBOURS + 1, N_ALL_NEIGHBOURS !Loop over next nearest neighbours
-          DO lat = 1, discretization % SUBLATTICES !Loop over sublattices coupling, since for next-to-nearest neighbours it has intra-layer character
-            DO orb = 1, discretization % ORBITALS
-
-              Gamma_SC(orb, n, spin1, spin2, lat, band) = -0.5 * Delta(orb, n, spin1, spin2, lat, band)
-              ! To get same critical temperature in all orbitals
-              DO orb_prime = 1, discretization % ORBITALS
-                IF (orb .NE. orb_prime) THEN
-                  ! CHECK WHETHER THIS IS 0.25 OR 0.5
-                  Gamma_SC(orb, n, spin1, spin2, lat, band) = Gamma_SC(orb, n, spin1, spin2, lat, band) - 0.5 * next_interorb_multiplier * Delta(orb_prime, n, spin1, spin2, lat, band)
-                END IF
-              END DO
-              !To get same critical temperature in all subbands
-              DO band_prime = 1, discretization % SUBBANDS
-                IF (band .NE. band_prime) THEN
-                  DO orb_prime = 1, discretization % ORBITALS
-                    Gamma_SC(orb, n, spin1, spin2, lat, band) = Gamma_SC(orb, n, spin1, spin2, lat, band) - 0.5 * next_interorb_multiplier / 10.0d0 * Delta(orb_prime, n, spin1, spin2, lat, band_prime)
-                  END DO
-                END IF
-              END DO
-
-            END DO
-          END DO
-        END DO
-      END DO
-    END DO
-  END DO
-
-END SUBROUTINE GET_GAMMAS_FROM_DELTAS
-
 SUBROUTINE CHECK_CONVERGENCE(sc_flag, Gamma_old, Gamma_new, Charge_dens, Charge_dens_new, gamma_max_error_prev, gamma_max_error, charge_max_error_prev, charge_max_error, sc_iter, self_consistency, discretization)
   IMPLICIT NONE
 
   TYPE(discretization_t), INTENT(IN) :: discretization
   TYPE(self_consistency_t), INTENT(INOUT) :: self_consistency
   LOGICAL, INTENT(INOUT) :: sc_flag
-#ifndef BAND_BASIS
-  COMPLEX(REAL64), INTENT(IN) :: Gamma_old(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+  COMPLEX(REAL64), INTENT(IN) :: Gamma_old(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % SUBBANDS)
-  COMPLEX(REAL64), INTENT(IN) :: Gamma_new(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+  COMPLEX(REAL64), INTENT(IN) :: Gamma_new(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % SUBBANDS)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   COMPLEX(REAL64), INTENT(IN) :: Gamma_old(discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % SUBBANDS)
@@ -211,16 +142,16 @@ END SUBROUTINE CHECK_CONVERGENCE
 SUBROUTINE FLATTEN_FOR_BROYDEN(Gamma_old, Gamma_new, Charge_dens, Charge_dens_new, Broyden_vector_new, Broyden_vector, broyden_length, discretization)
   IMPLICIT NONE
   TYPE(discretization_t), INTENT(IN) :: discretization
-#ifndef BAND_BASIS
-  COMPLEX(REAL64), INTENT(IN) :: Gamma_old(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+  COMPLEX(REAL64), INTENT(IN) :: Gamma_old(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                           & discretization % derived % DIM_POSITIVE_K, &
                                           & discretization % derived % DIM_POSITIVE_K, &
                                           & discretization % SUBBANDS)
-  COMPLEX(REAL64), INTENT(IN) :: Gamma_new(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+  COMPLEX(REAL64), INTENT(IN) :: Gamma_new(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                           & discretization % derived % DIM_POSITIVE_K, &
                                           & discretization % derived % DIM_POSITIVE_K, &
                                           & discretization % SUBBANDS)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   COMPLEX(REAL64), INTENT(IN) :: Gamma_old(discretization % derived % DIM_POSITIVE_K, &
                                           & discretization % derived % DIM_POSITIVE_K, &
                                           & discretization % SUBBANDS)
@@ -239,11 +170,11 @@ SUBROUTINE FLATTEN_FOR_BROYDEN(Gamma_old, Gamma_new, Charge_dens, Charge_dens_ne
 
   INTEGER(INT32) :: i_band, j_band, neigh
   broyden_index = 1
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   DO band = 1, discretization % SUBBANDS
     DO i_band = 1, discretization % derived % DIM_POSITIVE_K
       DO j_band = 1, discretization % derived % DIM_POSITIVE_K
-        DO neigh = 1, N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS
+        DO neigh = 0, N_ALL_NEIGHBOURS_UNIT_CELL
           Broyden_vector(broyden_index) = REAL(Gamma_old(neigh, i_band, j_band, band))
           Broyden_vector_new(broyden_index) = REAL(Gamma_new(neigh, i_band, j_band, band))
           broyden_index = broyden_index + 1
@@ -255,7 +186,7 @@ SUBROUTINE FLATTEN_FOR_BROYDEN(Gamma_old, Gamma_new, Charge_dens, Charge_dens_ne
       END DO
     END DO
   END DO
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   DO band = 1, discretization % SUBBANDS
     DO i_band = 1, discretization % derived % DIM_POSITIVE_K
       DO j_band = 1, discretization % derived % DIM_POSITIVE_K
@@ -291,12 +222,12 @@ END SUBROUTINE FLATTEN_FOR_BROYDEN
 SUBROUTINE RESHAPE_FROM_BROYDEN(Gamma_SC, Charge_dens, Broyden_vector, broyden_length, discretization)
   IMPLICIT NONE
   TYPE(discretization_t), INTENT(IN) :: discretization
-#ifndef BAND_BASIS
-  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+  COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % SUBBANDS)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   COMPLEX(REAL64), INTENT(OUT) :: Gamma_SC(discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % derived % DIM_POSITIVE_K, &
                                          & discretization % SUBBANDS)
@@ -308,18 +239,18 @@ SUBROUTINE RESHAPE_FROM_BROYDEN(Gamma_SC, Charge_dens, Broyden_vector, broyden_l
   INTEGER(INT32) :: band, spin1, spin2, orb, n, lat, broyden_index
   INTEGER(INT32) :: i_band, j_band, neigh
   broyden_index = 1
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   DO band = 1, discretization % SUBBANDS
     DO i_band = 1, discretization % derived % DIM_POSITIVE_K
       DO j_band = 1, discretization % derived % DIM_POSITIVE_K
-        DO neigh = 1, N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS
+        DO neigh = 0, N_ALL_NEIGHBOURS_UNIT_CELL
           Gamma_SC(neigh, i_band, j_band, band) = CMPLX(Broyden_vector(broyden_index), Broyden_vector(broyden_index + 1), KIND=REAL64)
           broyden_index = broyden_index + 2
         END DO
       END DO
     END DO
   END DO
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   DO band = 1, discretization % SUBBANDS
     DO i_band = 1, discretization % derived % DIM_POSITIVE_K
       DO j_band = 1, discretization % derived % DIM_POSITIVE_K

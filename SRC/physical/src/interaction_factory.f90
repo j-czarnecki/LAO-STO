@@ -48,10 +48,10 @@ SUBROUTINE ASSIGN_COOPER_PAIR_HOPPING_IDS(Cooper_pair_hopping_names, Cooper_pair
   DO i = 1, n_cooper_pair_hoppings
     cooper_pair_hopping_id_to_assign = 0
     SELECT CASE (TRIM(Cooper_pair_hopping_names(i)))
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
     CASE ("interorbital")
       cooper_pair_hopping_id_to_assign = COOPER_PAIR_HOP_INTERORBITAL_ID
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
     CASE ("intraband")
       cooper_pair_hopping_id_to_assign = COOPER_PAIR_HOP_INTRABAND_ID
 #endif
@@ -115,7 +115,7 @@ SUBROUTINE CONSTRUCT_INTERACTION_TENSOR(Interactions, n_interactions, J_tensor, 
 
   DO i = 1, n_interactions
     SELECT CASE (Interactions(i) % interaction_id)
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
     CASE (INT_NEAREST_NEIGHBOURS_INTRAORBITAL_OPPOSITE_SPIN_ID)
       CALL COMPUTE_NEAREST_INTRAORB_OPPOSITE_SPIN_INTERACTION(Interactions(i) % energy, &
                                                             & J_tensor, &
@@ -126,7 +126,7 @@ SUBROUTINE CONSTRUCT_INTERACTION_TENSOR(Interactions, n_interactions, J_tensor, 
                                                          & J_tensor, &
                                                          & dim_tensor, &
                                                          & discretization)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
     CASE (INT_INTRABAND_ID)
       CALL COMPUTE_INTRABAND_INTERACTION(Interactions(i) % energy, J_tensor, dim_tensor)
     CASE (INT_INTERBAND_ID)
@@ -162,14 +162,14 @@ SUBROUTINE COMPUTE_COOPER_PAIR_HOPPINGS(Cooper_pair_hopping, n_cooper_pair_hoppi
 
   DO n = 1, n_cooper_pair_hoppings
     SELECT CASE (Cooper_pair_hopping(n) % hopping_id)
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
     CASE (COOPER_PAIR_HOP_INTERORBITAL_ID)
       CALL COMPUTE_INTERORBITAL_COOPER_PAIR_HOPPING(Cooper_pair_hopping(n) % multiplier, &
                                                   & Gamma_matrix_before_hoppings, &
                                                   & Gamma_matrix, &
                                                   & dim_gamma, &
                                                   & discretization)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
     CASE (COOPER_PAIR_HOP_INTRABAND_ID)
       CALL COMPUTE_INTRABAND_COOPER_PAIR_HOPPING(Cooper_pair_hopping(n) % multiplier, &
                                                & Gamma_matrix_before_hoppings, &

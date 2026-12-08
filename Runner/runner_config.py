@@ -227,15 +227,6 @@ class RunnerConfig:
           ("Nphi_points_transformation", 500),
         ]),
       ),
-      (
-        "projections_calculation",
-        OrderedDict([
-          ("enable_projections_calc", False),
-          ("path_to_run_dir_projections", ""),
-          ("Nr_points_projections", 50),
-          ("Nphi_points_projections", 50),
-        ]),
-      ),
     ])
 
   def getLaoStoDefaultNml(self) -> f90nml.Namelist:

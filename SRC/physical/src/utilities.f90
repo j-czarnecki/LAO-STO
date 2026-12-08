@@ -21,10 +21,13 @@
 !! arXiv:2508.05075 (2025).
 !! https://arxiv.org/abs/2508.05075
 
+#include "macros_def.f90"
+
 MODULE utilities
 use, intrinsic :: iso_fortran_env, only: real64, int8, int16, int32, int64
 USE parameters
 USE types
+USE logger
 IMPLICIT NONE
 CONTAINS
 
@@ -282,206 +285,231 @@ END SUBROUTINE COMPUTE_NEXT_SIGMA_ODD_HOPPING
 !---------------------------------------------------------------------------------------
 !------------------------------ SC PAIRING TERMS ---------------------------------------
 !---------------------------------------------------------------------------------------
-!dir$ attributes forceinline :: compute_nearest_pairings
-PURE RECURSIVE SUBROUTINE COMPUTE_NEAREST_PAIRINGS(Pairings, kx, ky, n)
-  REAL(REAL64), INTENT(IN) :: kx, ky
-  INTEGER(INT32), INTENT(IN) :: n
-  COMPLEX(REAL64), INTENT(OUT) :: Pairings(n)
+! PURE RECURSIVE SUBROUTINE COMPUTE_NEIGHBOURS_PAIRINGS(Pairings, kx, ky)
+!   COMPLEX(REAL64), INTENT(OUT) :: Pairings(0:N_ALL_NEIGHBOURS_UNIT_CELL)
+!   REAL(REAL64), INTENT(IN) :: kx, ky
 
-  REAL(REAL64) :: kx_sqrt3_2, ky_1_2
-  REAL(REAL64) :: c1, c2, c3, s1, s2, s3
+!   INTEGER(INT32) :: start, end
 
-  kx_sqrt3_2 = 0.5 * SQRT(3.) * kx
-  ky_1_2 = 0.5 * ky
+!   Pairings = CMPLX(0.0d0, 0.0d0, KIND=REAL64)
 
-  c1 = COS(ky)
-  s1 = SIN(ky)
+!   Pairings(0) = 1.
+!   start = 1
+!   end = N_NEAREST_NEIGHBOURS
+!   CALL COMPUTE_NEAREST_PAIRINGS(Pairings(start:end), kx, ky)
+!   start = end + 1
+!   end = end + N_NEXT_NEIGHBOURS
+!   CALL COMPUTE_NEXT_PAIRINGS(Pairings(start:end), kx, ky)
+! #ifdef LONG_RANGE_PAIRING
+!   start = end + 1
+!   end = end + N_THIRD_NEIGHBOURS
+!   CALL COMPUTE_THIRD_PAIRINGS(Pairings(start:end), kx, ky)
+!   start = end + 1
+!   end = end + N_FOURTH_NEIGHBOURS
+!   CALL COMPUTE_FOURTH_PAIRINGS(Pairings(start:end), kx, ky)
+!   start = end + 1
+!   end = end + N_FIFTH_NEIGHBOURS
+!   CALL COMPUTE_FIFTH_PAIRINGS(Pairings(start:end), kx, ky)
+!   start = end + 1
+!   end = end + N_SIXTH_NEIGHBOURS
+!   CALL COMPUTE_SIXTH_PAIRINGS(Pairings(start:end), kx, ky)
+! #endif
+! END SUBROUTINE COMPUTE_NEIGHBOURS_PAIRINGS
 
-  c2 = COS(kx_sqrt3_2 + ky_1_2)
-  s2 = -SIN(kx_sqrt3_2 + ky_1_2)
+! !dir$ attributes forceinline :: compute_nearest_pairings
+! PURE RECURSIVE SUBROUTINE COMPUTE_NEAREST_PAIRINGS(Pairings, kx, ky)
+!   REAL(REAL64), INTENT(IN) :: kx, ky
+!   COMPLEX(REAL64), INTENT(OUT) :: Pairings(N_NEAREST_NEIGHBOURS)
 
-  c3 = COS(-kx_sqrt3_2 + ky_1_2)
-  s3 = -SIN(-kx_sqrt3_2 + ky_1_2)
+!   REAL(REAL64) :: kx_sqrt3_2, ky_1_2
+!   REAL(REAL64) :: c1, c2, c3, s1, s2, s3
 
-  Pairings(1) = CMPLX(c1, s1, REAL64)
-  Pairings(2) = CMPLX(c2, s2, REAL64)
-  Pairings(3) = CMPLX(c3, s3, REAL64)
-  Pairings(4) = CMPLX(c1, -s1, REAL64)
-  Pairings(5) = CMPLX(c2, -s2, REAL64)
-  Pairings(6) = CMPLX(c3, -s3, REAL64)
+!   kx_sqrt3_2 = 0.5 * SQRT(3.) * kx
+!   ky_1_2 = 0.5 * ky
 
-END SUBROUTINE COMPUTE_NEAREST_PAIRINGS
+!   c1 = COS(ky)
+!   s1 = SIN(ky)
 
-!dir$ attributes forceinline :: compute_next_pairings
-PURE RECURSIVE SUBROUTINE COMPUTE_NEXT_PAIRINGS(Pairings, kx, ky, n)
-  REAL(REAL64), INTENT(IN) :: kx, ky
-  INTEGER(INT32), INTENT(IN) :: n
-  COMPLEX(REAL64), INTENT(OUT) :: Pairings(n)
+!   c2 = COS(kx_sqrt3_2 + ky_1_2)
+!   s2 = -SIN(kx_sqrt3_2 + ky_1_2)
 
-  REAL(REAL64) :: kx_sqrt_3, kx_sqrt3_2, ky_3_2
-  REAL(REAL64) :: c1, c2, c3, s1, s2, s3
-  kx_sqrt_3 = SQRT(3.) * kx
-  kx_sqrt3_2 = 0.5 * SQRT(3.) * kx
-  ky_3_2 = 1.5 * ky
+!   c3 = COS(-kx_sqrt3_2 + ky_1_2)
+!   s3 = -SIN(-kx_sqrt3_2 + ky_1_2)
 
-  c1 = COS(kx_sqrt_3)
-  s1 = SIN(kx_sqrt_3)
+!   Pairings(1) = CMPLX(c1, s1, REAL64)
+!   Pairings(2) = CMPLX(c2, s2, REAL64)
+!   Pairings(3) = CMPLX(c3, s3, REAL64)
+!   Pairings(4) = CMPLX(c1, -s1, REAL64)
+!   Pairings(5) = CMPLX(c2, -s2, REAL64)
+!   Pairings(6) = CMPLX(c3, -s3, REAL64)
 
-  c2 = COS(kx_sqrt3_2 + ky_3_2)
-  s2 = SIN(kx_sqrt3_2 + ky_3_2)
+! END SUBROUTINE COMPUTE_NEAREST_PAIRINGS
 
-  c3 = COS(-kx_sqrt3_2 + ky_3_2)
-  s3 = SIN(-kx_sqrt3_2 + ky_3_2)
+! !dir$ attributes forceinline :: compute_next_pairings
+! PURE RECURSIVE SUBROUTINE COMPUTE_NEXT_PAIRINGS(Pairings, kx, ky)
+!   REAL(REAL64), INTENT(IN) :: kx, ky
+!   COMPLEX(REAL64), INTENT(OUT) :: Pairings(N_NEXT_NEIGHBOURS)
 
-  Pairings(1) = CMPLX(c1, -s1, REAL64)
-  Pairings(2) = CMPLX(c2, -s2, REAL64)
-  Pairings(3) = CMPLX(c3, -s3, REAL64)
-  Pairings(4) = CMPLX(c1, s1, REAL64)
-  Pairings(5) = CMPLX(c2, s2, REAL64)
-  Pairings(6) = CMPLX(c3, s3, REAL64)
+!   REAL(REAL64) :: kx_sqrt_3, kx_sqrt3_2, ky_3_2
+!   REAL(REAL64) :: c1, c2, c3, s1, s2, s3
+!   kx_sqrt_3 = SQRT(3.) * kx
+!   kx_sqrt3_2 = 0.5 * SQRT(3.) * kx
+!   ky_3_2 = 1.5 * ky
 
-END SUBROUTINE COMPUTE_NEXT_PAIRINGS
+!   c1 = COS(kx_sqrt_3)
+!   s1 = SIN(kx_sqrt_3)
 
-!dir$ attributes forceinline :: compute_third_pairings
-PURE RECURSIVE SUBROUTINE COMPUTE_THIRD_PAIRINGS(Pairings, kx, ky, n)
-  REAL(REAL64), INTENT(IN) :: kx, ky
-  INTEGER(INT32), INTENT(IN) :: n
-  COMPLEX(REAL64), INTENT(OUT) :: Pairings(n)
+!   c2 = COS(kx_sqrt3_2 + ky_3_2)
+!   s2 = SIN(kx_sqrt3_2 + ky_3_2)
 
-  REAL(REAL64) :: kx_sqrt3
-  REAL(REAL64) :: c1, c2, c3, s1, s2, s3
+!   c3 = COS(-kx_sqrt3_2 + ky_3_2)
+!   s3 = SIN(-kx_sqrt3_2 + ky_3_2)
 
-  kx_sqrt3 = SQRT(3.) * kx
+!   Pairings(1) = CMPLX(c1, -s1, REAL64)
+!   Pairings(2) = CMPLX(c2, -s2, REAL64)
+!   Pairings(3) = CMPLX(c3, -s3, REAL64)
+!   Pairings(4) = CMPLX(c1, s1, REAL64)
+!   Pairings(5) = CMPLX(c2, s2, REAL64)
+!   Pairings(6) = CMPLX(c3, s3, REAL64)
 
-  c1 = COS(2.*ky)
-  s1 = SIN(2.*ky)
+! END SUBROUTINE COMPUTE_NEXT_PAIRINGS
 
-  c2 = COS(kx_sqrt3 + ky)
-  s2 = -SIN(kx_sqrt3 + ky)
+! !dir$ attributes forceinline :: compute_third_pairings
+! PURE RECURSIVE SUBROUTINE COMPUTE_THIRD_PAIRINGS(Pairings, kx, ky)
+!   REAL(REAL64), INTENT(IN) :: kx, ky
+!   COMPLEX(REAL64), INTENT(OUT) :: Pairings(N_THIRD_NEIGHBOURS)
 
-  c3 = COS(-kx_sqrt3 + ky)
-  s3 = -SIN(-kx_sqrt3 + ky)
+!   REAL(REAL64) :: kx_sqrt3
+!   REAL(REAL64) :: c1, c2, c3, s1, s2, s3
 
-  ! A -> B
-  Pairings(1) = CMPLX(c1, s1, REAL64)
-  Pairings(2) = CMPLX(c2, s2, REAL64)
-  Pairings(3) = CMPLX(c3, s3, REAL64)
+!   kx_sqrt3 = SQRT(3.) * kx
 
-  ! B -> A
-  Pairings(4) = CMPLX(c1, -s1, REAL64)
-  Pairings(5) = CMPLX(c2, -s2, REAL64)
-  Pairings(6) = CMPLX(c3, -s3, REAL64)
+!   c1 = COS(2.*ky)
+!   s1 = SIN(2.*ky)
 
-END SUBROUTINE COMPUTE_THIRD_PAIRINGS
+!   c2 = COS(kx_sqrt3 + ky)
+!   s2 = -SIN(kx_sqrt3 + ky)
 
-!dir$ attributes forceinline :: compute_fourth_pairings
-PURE RECURSIVE SUBROUTINE COMPUTE_FOURTH_PAIRINGS(Pairings, kx, ky, n)
-  REAL(REAL64), INTENT(IN) :: kx, ky
-  INTEGER(INT32), INTENT(IN) :: n
-  COMPLEX(REAL64), INTENT(OUT) :: Pairings(n)
+!   c3 = COS(-kx_sqrt3 + ky)
+!   s3 = -SIN(-kx_sqrt3 + ky)
 
-  REAL(REAL64) :: kx_sqrt3
-  REAL(REAL64) :: c1, c2, c3, s1, s2, s3
+!   ! A -> B
+!   Pairings(1) = CMPLX(c1, s1, REAL64)
+!   Pairings(2) = CMPLX(c2, s2, REAL64)
+!   Pairings(3) = CMPLX(c3, s3, REAL64)
 
-  kx_sqrt3 = SQRT(3.) * kx
+!   ! B -> A
+!   Pairings(4) = CMPLX(c1, -s1, REAL64)
+!   Pairings(5) = CMPLX(c2, -s2, REAL64)
+!   Pairings(6) = CMPLX(c3, -s3, REAL64)
 
-  c1 = COS(2.*ky)
-  s1 = SIN(2.*ky)
+! END SUBROUTINE COMPUTE_THIRD_PAIRINGS
 
-  c2 = COS(kx_sqrt3 + ky)
-  s2 = SIN(kx_sqrt3 + ky)
+! !dir$ attributes forceinline :: compute_fourth_pairings
+! PURE RECURSIVE SUBROUTINE COMPUTE_FOURTH_PAIRINGS(Pairings, kx, ky)
+!   REAL(REAL64), INTENT(IN) :: kx, ky
+!   COMPLEX(REAL64), INTENT(OUT) :: Pairings(N_FOURTH_NEIGHBOURS)
 
-  c3 = COS(-kx_sqrt3 + ky)
-  s3 = SIN(-kx_sqrt3 + ky)
+!   REAL(REAL64) :: kx_sqrt3
+!   REAL(REAL64) :: c1, c2, c3, s1, s2, s3
 
-  Pairings(1) = CMPLX(c1, s1, REAL64)
-  Pairings(2) = CMPLX(c2, s2, REAL64)
-  Pairings(3) = CMPLX(c3, s3, REAL64)
-  Pairings(4) = CMPLX(c1, -s1, REAL64)
-  Pairings(5) = CMPLX(c2, -s2, REAL64)
-  Pairings(6) = CMPLX(c3, -s3, REAL64)
+!   kx_sqrt3 = SQRT(3.) * kx
 
-END SUBROUTINE COMPUTE_FOURTH_PAIRINGS
+!   c1 = COS(2.*ky)
+!   s1 = SIN(2.*ky)
 
-!dir$ attributes forceinline :: compute_fifth_pairings
-PURE RECURSIVE SUBROUTINE COMPUTE_FIFTH_PAIRINGS(Pairings, kx, ky, n)
+!   c2 = COS(kx_sqrt3 + ky)
+!   s2 = SIN(kx_sqrt3 + ky)
 
-  REAL(REAL64), INTENT(IN) :: kx, ky
-  INTEGER(INT32), INTENT(IN) :: n
-  COMPLEX(REAL64), INTENT(OUT) :: Pairings(n)
+!   c3 = COS(-kx_sqrt3 + ky)
+!   s3 = SIN(-kx_sqrt3 + ky)
 
-  REAL(REAL64) :: kx_sqrt3, kx_sqrt3_2
-  REAL(REAL64) :: ky_3_2
-  REAL(REAL64) :: c(6), s(6)
+!   Pairings(1) = CMPLX(c1, s1, REAL64)
+!   Pairings(2) = CMPLX(c2, s2, REAL64)
+!   Pairings(3) = CMPLX(c3, s3, REAL64)
+!   Pairings(4) = CMPLX(c1, -s1, REAL64)
+!   Pairings(5) = CMPLX(c2, -s2, REAL64)
+!   Pairings(6) = CMPLX(c3, -s3, REAL64)
 
-  kx_sqrt3 = SQRT(3.) * kx
-  kx_sqrt3_2 = 0.5 * SQRT(3.) * kx
-  ky_3_2 = 1.5 * ky
+! END SUBROUTINE COMPUTE_FOURTH_PAIRINGS
 
-  c(1) = COS(kx_sqrt3)
-  s(1) = SIN(kx_sqrt3)
+! !dir$ attributes forceinline :: compute_fifth_pairings
+! PURE RECURSIVE SUBROUTINE COMPUTE_FIFTH_PAIRINGS(Pairings, kx, ky)
 
-  c(2) = COS(-kx_sqrt3)
-  s(2) = SIN(-kx_sqrt3)
+!   REAL(REAL64), INTENT(IN) :: kx, ky
+!   COMPLEX(REAL64), INTENT(OUT) :: Pairings(N_FIFTH_NEIGHBOURS)
 
-  c(3) = COS(kx_sqrt3_2 + ky_3_2)
-  s(3) = SIN(kx_sqrt3_2 + ky_3_2)
+!   REAL(REAL64) :: kx_sqrt3, kx_sqrt3_2
+!   REAL(REAL64) :: ky_3_2
+!   REAL(REAL64) :: c(6), s(6)
 
-  c(4) = COS(-kx_sqrt3_2 + ky_3_2)
-  s(4) = SIN(-kx_sqrt3_2 + ky_3_2)
+!   kx_sqrt3 = SQRT(3.) * kx
+!   kx_sqrt3_2 = 0.5 * SQRT(3.) * kx
+!   ky_3_2 = 1.5 * ky
 
-  c(5) = COS(kx_sqrt3_2 - ky_3_2)
-  s(5) = SIN(kx_sqrt3_2 - ky_3_2)
+!   c(1) = COS(kx_sqrt3)
+!   s(1) = SIN(kx_sqrt3)
 
-  c(6) = COS(-kx_sqrt3_2 - ky_3_2)
-  s(6) = SIN(-kx_sqrt3_2 - ky_3_2)
+!   c(2) = COS(-kx_sqrt3)
+!   s(2) = SIN(-kx_sqrt3)
 
-  Pairings(1) = CMPLX(c(1), s(1), REAL64)
-  Pairings(2) = CMPLX(c(2), s(2), REAL64)
-  Pairings(3) = CMPLX(c(3), s(3), REAL64)
-  Pairings(4) = CMPLX(c(4), s(4), REAL64)
-  Pairings(5) = CMPLX(c(5), s(5), REAL64)
-  Pairings(6) = CMPLX(c(6), s(6), REAL64)
+!   c(3) = COS(kx_sqrt3_2 + ky_3_2)
+!   s(3) = SIN(kx_sqrt3_2 + ky_3_2)
 
-  Pairings(7) = CMPLX(c(1), -s(1), REAL64)
-  Pairings(8) = CMPLX(c(2), -s(2), REAL64)
-  Pairings(9) = CMPLX(c(3), -s(3), REAL64)
-  Pairings(10) = CMPLX(c(4), -s(4), REAL64)
-  Pairings(11) = CMPLX(c(5), -s(5), REAL64)
-  Pairings(12) = CMPLX(c(6), -s(6), REAL64)
+!   c(4) = COS(-kx_sqrt3_2 + ky_3_2)
+!   s(4) = SIN(-kx_sqrt3_2 + ky_3_2)
 
-END SUBROUTINE COMPUTE_FIFTH_PAIRINGS
+!   c(5) = COS(kx_sqrt3_2 - ky_3_2)
+!   s(5) = SIN(kx_sqrt3_2 - ky_3_2)
 
-!dir$ attributes forceinline :: compute_sixth_pairings
-PURE RECURSIVE SUBROUTINE COMPUTE_SIXTH_PAIRINGS(Pairings, kx, ky, n)
+!   c(6) = COS(-kx_sqrt3_2 - ky_3_2)
+!   s(6) = SIN(-kx_sqrt3_2 - ky_3_2)
 
-  REAL(REAL64), INTENT(IN) :: kx, ky
-  INTEGER(INT32), INTENT(IN) :: n
-  COMPLEX(REAL64), INTENT(OUT) :: Pairings(n)
+!   Pairings(1) = CMPLX(c(1), s(1), REAL64)
+!   Pairings(2) = CMPLX(c(2), s(2), REAL64)
+!   Pairings(3) = CMPLX(c(3), s(3), REAL64)
+!   Pairings(4) = CMPLX(c(4), s(4), REAL64)
+!   Pairings(5) = CMPLX(c(5), s(5), REAL64)
+!   Pairings(6) = CMPLX(c(6), s(6), REAL64)
 
-  REAL(REAL64) :: kx_sqrt3
-  REAL(REAL64) :: c1, c2, c3
-  REAL(REAL64) :: s1, s2, s3
+!   Pairings(7) = CMPLX(c(1), -s(1), REAL64)
+!   Pairings(8) = CMPLX(c(2), -s(2), REAL64)
+!   Pairings(9) = CMPLX(c(3), -s(3), REAL64)
+!   Pairings(10) = CMPLX(c(4), -s(4), REAL64)
+!   Pairings(11) = CMPLX(c(5), -s(5), REAL64)
+!   Pairings(12) = CMPLX(c(6), -s(6), REAL64)
 
-  kx_sqrt3 = SQRT(3.) * kx
+! END SUBROUTINE COMPUTE_FIFTH_PAIRINGS
 
-  c1 = COS(3.*ky)
-  s1 = SIN(3.*ky)
+! !dir$ attributes forceinline :: compute_sixth_pairings
+! PURE RECURSIVE SUBROUTINE COMPUTE_SIXTH_PAIRINGS(Pairings, kx, ky)
 
-  c2 = COS(kx_sqrt3 + ky)
-  s2 = SIN(kx_sqrt3 + ky)
+!   REAL(REAL64), INTENT(IN) :: kx, ky
+!   COMPLEX(REAL64), INTENT(OUT) :: Pairings(N_SIXTH_NEIGHBOURS)
 
-  c3 = COS(-kx_sqrt3 + ky)
-  s3 = SIN(-kx_sqrt3 + ky)
+!   REAL(REAL64) :: kx_sqrt3
+!   REAL(REAL64) :: c1, c2, c3
+!   REAL(REAL64) :: s1, s2, s3
 
-  Pairings(1) = CMPLX(c1, s1, REAL64)
-  Pairings(2) = CMPLX(c2, s2, REAL64)
-  Pairings(3) = CMPLX(c3, s3, REAL64)
-  Pairings(4) = CMPLX(c1, -s1, REAL64)
-  Pairings(5) = CMPLX(c2, -s2, REAL64)
-  Pairings(6) = CMPLX(c3, -s3, REAL64)
+!   kx_sqrt3 = SQRT(3.) * kx
 
-END SUBROUTINE COMPUTE_SIXTH_PAIRINGS
+!   c1 = COS(3.*ky)
+!   s1 = SIN(3.*ky)
+
+!   c2 = COS(kx_sqrt3 + ky)
+!   s2 = SIN(kx_sqrt3 + ky)
+
+!   c3 = COS(-kx_sqrt3 + ky)
+!   s3 = SIN(-kx_sqrt3 + ky)
+
+!   Pairings(1) = CMPLX(c1, s1, REAL64)
+!   Pairings(2) = CMPLX(c2, s2, REAL64)
+!   Pairings(3) = CMPLX(c3, s3, REAL64)
+!   Pairings(4) = CMPLX(c1, -s1, REAL64)
+!   Pairings(5) = CMPLX(c2, -s2, REAL64)
+!   Pairings(6) = CMPLX(c3, -s3, REAL64)
+
+! END SUBROUTINE COMPUTE_SIXTH_PAIRINGS
 
 !dir$ attributes forceinline :: pairing_1
 PURE FUNCTION pairing_1(ky) RESULT(pairing)
@@ -685,6 +713,98 @@ RECURSIVE FUNCTION det(matrix, n) RESULT(determinant)
   RETURN
 
 END FUNCTION det
+
+!---------------------- NUMERICAL CHECKERS ---------------------------------------------
+
+SUBROUTINE CHECK_MATRIX_HERMICITY(H)
+  COMPLEX(REAL64), INTENT(IN) :: H(:, :)
+
+  INTEGER(INT32) :: i, j
+  REAL(REAL64) :: diff
+  REAL(REAL64), PARAMETER :: eps = 1e-6
+
+  DO i = 1, size(H, 1)
+    DO j = 1, size(H, 2)
+      diff = ABS(H(i, j) - CONJG(H(j, i)))
+      IF (diff > 1e-6) THEN
+        WRITE (log_string, "(A, I5, I5, E15.5)") "Hermicity violated: ", i, j, diff
+        LOG_ERROR(log_string)
+      END IF
+    END DO
+  END DO
+END SUBROUTINE CHECK_MATRIX_HERMICITY
+
+SUBROUTINE CHECK_MATRIX_UNITARITY(U)
+  COMPLEX(REAL64), INTENT(IN) :: U(:, :)
+  COMPLEX(REAL64) :: U_check(size(U, 1), size(U, 2))
+
+  INTEGER(INT32) :: i, j
+  REAL(REAL64) :: diff
+  REAL(REAL64), PARAMETER :: eps = 1e-6
+
+  U_check = MATMUL(U, TRANSPOSE(CONJG(U)))
+  DO i = 1, size(U, 1)
+    DO j = 1, size(U, 2)
+      IF (i == j) THEN
+        diff = ABS(U_check(i, j) - 1.0d0)
+        IF (diff > eps) THEN
+          WRITE (log_string, "(A, I5, I5, E15.5)") "Unitarity violated: ", i, j, diff
+          LOG_ERROR(log_string)
+        END IF
+      ELSE
+        IF (ABS(U_check(i, j)) > eps) THEN
+          WRITE (log_string, "(A, I5, I5, E15.5)") "Unitarity violated: ", i, j, diff
+          LOG_ERROR(log_string)
+        END IF
+      END IF
+    END DO
+  END DO
+
+END SUBROUTINE CHECK_MATRIX_UNITARITY
+
+SUBROUTINE CHECK_MATRIX_EQUALITY(A, B)
+  COMPLEX(REAL64), INTENT(IN) :: A(:, :), B(:, :)
+
+  REAL(REAL64) :: diff_max
+  REAL(REAL64), PARAMETER :: eps = 1e-6
+
+  IF (size(A, 1) /= size(B, 1)) THEN
+    WRITE (log_string, '(A, I5, I5)') "Dimension 1 mismatch: ", size(A, 1), size(B, 1)
+    LOG_ERROR(log_string)
+  END IF
+
+  IF (size(A, 2) /= size(B, 2)) THEN
+    WRITE (log_string, '(A, I5, I5)') "Dimension 2 mismatch: ", size(A, 2), size(B, 2)
+    LOG_ERROR(log_string)
+  END IF
+
+  diff_max = MAXVAL(ABS(A - B))
+  IF (diff_max > eps) THEN
+    WRITE (log_string, '(A, E15.5)') "Max difference too big: ", diff_max
+    LOG_ERROR(log_string)
+  END IF
+
+END SUBROUTINE CHECK_MATRIX_EQUALITY
+
+SUBROUTINE CHECK_PAIRING_FERMIONIC_ANTISMMETRY(Delta_k, Delta_minus_k)
+  !! Check whether \Delta(k) = -\Delta^T(-k), as required from fermionic antisymmetry.
+  IMPLICIT NONE
+  COMPLEX(REAL64) :: Delta_k(:, :), Delta_minus_k(:, :)
+  REAL(REAL64), PARAMETER :: eps = 1e-6 * meV2au
+  REAL(REAL64) :: relative_diff
+  INTEGER(INT32) :: i, j
+
+  DO i = 1, SIZE(Delta_k, 1)
+    DO j = 1, SIZE(Delta_k, 1)
+      relative_diff = ABS(Delta_k(i, j) + Delta_minus_k(j, i))
+      IF (relative_diff > eps) THEN
+        WRITE (log_string, '(A, E15.5)') "Fermionic antisymmetry violated, diff = ", relative_diff / meV2au
+        LOG_ERROR(log_string)
+      END IF
+    END DO
+  END DO
+
+END SUBROUTINE
 
 !---------------------- SPARSE MATRIX STORAGE ---------------------------------------------
 

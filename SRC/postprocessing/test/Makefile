@@ -1,6 +1,10 @@
 FC = ifx
 PFUNIT_DIR ?= /home/czarnecki/pFUnit/build/installed
 GIT_ROOT := $(shell git rev-parse --show-toplevel)
+
+# Basis mode of the preprocessed sources (see root Makefile)
+BASIS_MODE ?= HELICAL_BASIS
+BASIS_FLAGS := -DSPIN_ORBITAL_BASIS=1 -DHELICAL_BASIS=2 -DTRANSFORM_BASIS=3 -DBASIS_MODE=$(BASIS_MODE)
 BUILD_DIR := build
 
 .PHONY: all run clean tidy
@@ -41,7 +45,7 @@ FFLAGS += -O0 -g
 FFLAGS += -traceback
 FFLAGS += -check all
 FFLAGS += -fpe0
-FFLAGS += -fpp -DBAND_BASIS
+FFLAGS += -fpp $(BASIS_FLAGS)
 
 FFLAGS += $(PFUNIT_EXTRA_FFLAGS)
 FFLAGS += $(LIBS)

@@ -1,6 +1,10 @@
 FC = ifx
 PFUNIT_DIR ?= /home/czarnecki/pFUnit/build/installed
 GIT_ROOT := $(shell git rev-parse --show-toplevel)
+
+# Basis mode of the preprocessed sources (see root Makefile)
+BASIS_MODE ?= SPIN_ORBITAL_BASIS
+BASIS_FLAGS := -DSPIN_ORBITAL_BASIS=1 -DHELICAL_BASIS=2 -DTRANSFORM_BASIS=3 -DBASIS_MODE=$(BASIS_MODE)
 BUILD_DIR := build
 
 .PHONY: all run clean tidy
@@ -41,6 +45,7 @@ FFLAGS += $(LIBS)
 FFLAGS += $(INC_DIRS)
 FFLAGS += $(LIBS)
 FFLAGS += -g -O0
+FFLAGS += -fpp $(BASIS_FLAGS)
 local_integrand_test_suite_TESTS := test_local_integrand.pf
 local_integrand_test_suite_REGISTRY :=
 local_integrand_test_suite_OTHER_SOURCES :=

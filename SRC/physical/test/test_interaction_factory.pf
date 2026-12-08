@@ -23,18 +23,18 @@ SUBROUTINE test_assign_cooper_pair_hopping_ids()
   REAL(REAL64) :: multipliers(n_hoppings)
   TYPE(cooper_pair_hopping_t) :: hoppings(n_hoppings)
 
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   names(1) = "interorbital"
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   names(1) = "intraband"
 #endif
   multipliers(1) = 0.25_real64
 
   CALL ASSIGN_COOPER_PAIR_HOPPING_IDS(names, multipliers, hoppings, n_hoppings)
 
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   @assertEqual(COOPER_PAIR_HOP_INTERORBITAL_ID, hoppings(1) % hopping_id)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   @assertEqual(COOPER_PAIR_HOP_INTRABAND_ID, hoppings(1) % hopping_id)
 #endif
   @assertEqual(0.25_real64, hoppings(1) % multiplier, tolerance=1.0e-12)

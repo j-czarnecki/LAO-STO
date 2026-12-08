@@ -26,6 +26,7 @@ use, intrinsic :: iso_fortran_env, only: real64, int8, int16, int32, int64
 USE utilities
 USE parameters
 USE types
+USE neighbours
 IMPLICIT NONE
 CONTAINS
 
@@ -39,7 +40,7 @@ PURE RECURSIVE SUBROUTINE COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens,
                                               & discretization % derived % DIM) !! Hamiltonian of the system that is to be filled
   REAL(REAL64), INTENT(IN) :: kx, ky !! Wavevector in X and Y direction
   REAL(REAL64), INTENT(IN) :: Charge_dens(discretization % derived % DIM_POSITIVE_K) !! Charge density per spin-orbital-sublattice
-  COMPLEX(REAL64), INTENT(IN) :: Gamma_SC(N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS, &
+  COMPLEX(REAL64), INTENT(IN) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                         & discretization % derived % DIM_POSITIVE_K, &
                                         & discretization % derived % DIM_POSITIVE_K) !! Superconducting interaction matrix in real space
   CALL COMPUTE_HUBBARD(Hamiltonian, &
@@ -505,77 +506,120 @@ PURE RECURSIVE SUBROUTINE COMPUTE_SC(Hamiltonian, kx, ky, Gamma_SC, discretizati
   IMPLICIT NONE
   TYPE(discretization_t), INTENT(IN) :: discretization
   COMPLEX(REAL64), INTENT(INOUT) :: Hamiltonian(discretization % derived % DIM, discretization % derived % DIM) !! Hamiltonian of the system that is to be filled
-  COMPLEX(REAL64), INTENT(IN) :: Gamma_SC(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+  COMPLEX(REAL64), INTENT(IN) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                                         & discretization % derived % DIM_POSITIVE_K, &
                                         & discretization % derived % DIM_POSITIVE_K) !! Superconducting energies
   REAL(REAL64), INTENT(IN) :: kx !! Wavevector in X direction
   REAL(REAL64), INTENT(IN) :: ky !! Wavevector in Y direction
   INTEGER(INT32) :: orb, lat, spin1, spin2, row, col, col_gamma, gamma_lat_index
+  INTEGER(INT32) :: col_ham
   INTEGER(INT32) :: spin1_block, spin2_block, spin1_idx, spin2_idx
   INTEGER(INT32) :: current_lat_block, next_lat_block, lat_idx
-  INTEGER(INT32) :: neigh
+  INTEGER(INT32) :: i, neigh
+  INTEGER(INT32) :: Degrees_of_freedom_row(4), Degrees_of_freedom_col(4)
 
-  COMPLEX(REAL64) :: Pairings_nearest(6), Pairings_next(6)
+  COMPLEX(REAL64) :: Pairings(0:N_ALL_NEIGHBOURS_UNIT_CELL)
 
-  CALL COMPUTE_NEAREST_PAIRINGS(Pairings_nearest, kx, ky, 6)
-  CALL COMPUTE_NEXT_PAIRINGS(Pairings_next, kx, ky, 6)
+  CALL COMPUTE_NEIGHBOURS_PAIRINGS(Pairings, kx, ky)
 
-  !Nearest neighbours pairing
-  DO orb = 1, discretization % ORBITALS
-    DO spin1 = 0, SPINS - 1
-      spin1_block = spin1 * discretization % derived % TBA_DIM
-      spin1_idx = spin1 + 1
-      DO spin2 = 0, SPINS - 1
-        spin2_block = spin2 * discretization % derived % TBA_DIM
-        spin2_idx = spin2 + 1
-        ! -2, because we have to iterate up to one-before-last sublattice to be able to increment (lat + 1)
-        DO lat = 0, discretization % SUBLATTICES - 2
-          current_lat_block = lat * discretization % ORBITALS
-          next_lat_block = current_lat_block + discretization % ORBITALS
+  DO row = 1, discretization % derived % DIM_POSITIVE_K
+    Degrees_of_freedom_row = get_degress_of_freedom_from_index(row, discretization)
+    DO col = 1, discretization % derived % DIM_POSITIVE_K
+      Degrees_of_freedom_col = get_degress_of_freedom_from_index(col, discretization)
+      col_ham = col + discretization % derived % DIM_POSITIVE_K
 
-          !Ti1 - Ti2 coupling
-          gamma_lat_index = 2 * lat + 2
-          row = spin1_block + current_lat_block + orb
-          col_gamma = spin2_block + next_lat_block + orb
-          col = col_gamma + discretization % derived % DIM_POSITIVE_K
-          DO neigh = 1, N_NEIGHBOURS
-            Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(neigh, row, col_gamma) * Pairings_nearest(neigh)
-          END DO
-
-          !Ti2 - Ti1 coupling
-          gamma_lat_index = 2 * lat + 1
-          row = spin1_block + next_lat_block + orb
-          col_gamma = spin2_block + current_lat_block + orb
-          col = col_gamma + discretization % derived % DIM_POSITIVE_K
-          DO neigh = N_NEIGHBOURS + 1, N_NEAREST_NEIGHBOURS
-            Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(neigh, row, col_gamma) * Pairings_nearest(neigh)
-          END DO
+      SELECT CASE (MODULO(Degrees_of_freedom_col(2) - Degrees_of_freedom_row(2), 3))
+      CASE (1)
+        DO i = 1, N_INTERLAT_PAIRINGS / 2
+          neigh = GAMMA_INDEXING_INTERLAT_BACKWARD(i)
+          Hamiltonian(row, col_ham) = Hamiltonian(row, col_ham) + Gamma_SC(neigh, row, col) * Pairings(neigh)
         END DO
-      END DO
+      CASE (2)
+        DO i = 1, N_INTERLAT_PAIRINGS / 2
+          neigh = GAMMA_INDEXING_INTERLAT_FORWARD(i)
+          Hamiltonian(row, col_ham) = Hamiltonian(row, col_ham) + Gamma_SC(neigh, row, col) * Pairings(neigh)
+        END DO
+      CASE DEFAULT !! same sublattice
+        DO i = 0, N_INTRALAT_PAIRINGS
+          neigh = GAMMA_INDEXING_INTRALAT(i)
+          Hamiltonian(row, col_ham) = Hamiltonian(row, col_ham) + Gamma_SC(neigh, row, col) * Pairings(neigh)
+        END DO
+      END SELECT
+
     END DO
   END DO
 
-  !Next nearest neighbours pairing
-  DO orb = 1, discretization % ORBITALS
-    DO lat = 0, discretization % SUBLATTICES - 1
-      current_lat_block = lat * discretization % ORBITALS
-      lat_idx = lat + 1
-      DO spin1 = 0, SPINS - 1
-        spin1_block = spin1 * discretization % derived % TBA_DIM
-        spin1_idx = spin1 + 1
-        DO spin2 = 0, SPINS - 1
-          spin2_block = spin2 * discretization % derived % TBA_DIM
-          spin2_idx = spin2 + 1
-          row = spin1_block + current_lat_block + orb
-          col_gamma = spin2_block + current_lat_block + orb
-          col = col_gamma + discretization % derived % DIM_POSITIVE_K
-          DO neigh = 1, N_NEXT_NEIGHBOURS
-            Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(N_NEAREST_NEIGHBOURS + neigh, row, col_gamma) * Pairings_next(neigh)
-          END DO
-        END DO
-      END DO
-    END DO
-  END DO
+  ! !Nearest neighbours pairing
+  ! DO orb = 1, discretization % ORBITALS
+  !   DO spin1 = 0, SPINS - 1
+  !     spin1_block = spin1 * discretization % derived % TBA_DIM
+  !     spin1_idx = spin1 + 1
+  !     DO spin2 = 0, SPINS - 1
+  !       spin2_block = spin2 * discretization % derived % TBA_DIM
+  !       spin2_idx = spin2 + 1
+  !       ! -2, because we have to iterate up to one-before-last sublattice to be able to increment (lat + 1)
+  !       DO lat = 0, discretization % SUBLATTICES - 2
+  !         current_lat_block = lat * discretization % ORBITALS
+  !         next_lat_block = current_lat_block + discretization % ORBITALS
+
+  !         !Ti1 - Ti2 coupling
+  !         gamma_lat_index = 2 * lat + 2
+  !         row = spin1_block + current_lat_block + orb
+  !         col_gamma = spin2_block + next_lat_block + orb
+  !         col = col_gamma + discretization % derived % DIM_POSITIVE_K
+  !         DO i = 1, N_INTERLAT_PAIRINGS / 2
+  !           neigh = GAMMA_INDEXING_INTERLAT_FORWARD(i)
+  !           Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(neigh, row, col_gamma) * Pairings(neigh)
+  !         END DO
+  !         ! DO neigh = 1, N_NEIGHBOURS
+  !         !   Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(neigh, row, col_gamma) * Pairings_nearest(neigh)
+  !         ! END DO
+
+  !         !Ti2 - Ti1 coupling
+  !         gamma_lat_index = 2 * lat + 1
+  !         row = spin1_block + next_lat_block + orb
+  !         col_gamma = spin2_block + current_lat_block + orb
+  !         col = col_gamma + discretization % derived % DIM_POSITIVE_K
+  !         DO i = 1, N_INTERLAT_PAIRINGS / 2
+  !           neigh = GAMMA_INDEXING_INTERLAT_BACKWARD(i)
+  !           Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(neigh, row, col_gamma) * Pairings(neigh)
+  !         END DO
+  !         ! DO neigh = N_NEIGHBOURS + 1, N_NEAREST_NEIGHBOURS
+  !         !   Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(neigh, row, col_gamma) * Pairings_nearest(neigh)
+  !         ! END DO
+
+  !       END DO
+  !     END DO
+  !   END DO
+  ! END DO
+
+  ! !Onsite and next nearest neighbours pairing
+  ! DO orb = 1, discretization % ORBITALS
+  !   DO lat = 0, discretization % SUBLATTICES - 1
+  !     current_lat_block = lat * discretization % ORBITALS
+  !     lat_idx = lat + 1
+  !     DO spin1 = 0, SPINS - 1
+  !       spin1_block = spin1 * discretization % derived % TBA_DIM
+  !       spin1_idx = spin1 + 1
+  !       DO spin2 = 0, SPINS - 1
+  !         spin2_block = spin2 * discretization % derived % TBA_DIM
+  !         spin2_idx = spin2 + 1
+  !         row = spin1_block + current_lat_block + orb
+  !         col_gamma = spin2_block + current_lat_block + orb
+  !         col = col_gamma + discretization % derived % DIM_POSITIVE_K
+  !         ! ! Onsite coupling
+  !         ! Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(0, row, col_gamma) * Pairings_next(0)
+  !         ! DO neigh = 1, N_INTRALAT_PAIRINGS
+  !         !   Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(N_NEAREST_NEIGHBOURS + neigh, row, col_gamma) * Pairings_next(neigh)
+  !         ! END DO
+  !         DO i = 0, N_INTRALAT_PAIRINGS
+  !           neigh = GAMMA_INDEXING_INTRALAT(i)
+  !           Hamiltonian(row, col) = Hamiltonian(row, col) + Gamma_SC(neigh, row, col_gamma) * Pairings(neigh)
+  !         END DO
+  !       END DO
+  !     END DO
+  !   END DO
+  ! END DO
 
 END SUBROUTINE COMPUTE_SC
 

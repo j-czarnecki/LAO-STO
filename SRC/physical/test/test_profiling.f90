@@ -205,7 +205,7 @@ SUBROUTINE test_profile_gamma_sc()
   COMPLEX(REAL64) :: Hamiltonian(sc_input % discretization % derived % DIM, sc_input % discretization % derived % DIM)
 
   !Physical variables
-  COMPLEX(REAL64) :: Gamma_SC(sc_input % discretization % ORBITALS, N_ALL_NEIGHBOURS, SPINS, SPINS, sc_input % discretization % derived % LAYER_COUPLINGS) !! Superconducting energies
+  COMPLEX(REAL64) :: Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), sc_input % discretization % derived % DIM_POSITIVE_K, sc_input % discretization % derived % DIM_POSITIVE_K) !! Superconducting energies
 
   REAL(REAL64), PARAMETER :: gamma_value = 1.
 

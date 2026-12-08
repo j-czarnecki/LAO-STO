@@ -2,6 +2,7 @@ MODULE test_local_integrand
 USE funit
 USE types
 USE reader
+USE neighbours
 USE local_integrand
 use, intrinsic :: iso_fortran_env, only: real64, int8, int16, int32, int64
 IMPLICIT NONE
@@ -136,7 +137,7 @@ SUBROUTINE test_accumulate_delta_real_space()
                          & sc_input % discretization % derived % DIM_POSITIVE_K) !! Interaction tensor
   REAL(REAL64) :: J_tensor_matrix(sc_input % discretization % derived % DIM_POSITIVE_K**2, &
                                 & sc_input % discretization % derived % DIM_POSITIVE_K**2) !! Interaction tensor
-  COMPLEX(REAL64) :: Delta(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+  COMPLEX(REAL64) :: Delta(0:(N_ALL_NEIGHBOURS_UNIT_CELL), &
                          & sc_input % discretization % derived % DIM_POSITIVE_K, &
                          & sc_input % discretization % derived % DIM_POSITIVE_K) !! Accumulator for integrand
   COMPLEX(REAL64) :: U(sc_input % discretization % derived % DIM, sc_input % discretization % derived % DIM) !! Unitary matrix that diagonalizes the Hamiltonian - from ZGEEV
@@ -194,7 +195,7 @@ SUBROUTINE test_accumulate_delta_real_space()
       & J_tensor % n_nonzero, T)
 
     !Since I have no electron-hole mixing in unitary matrix U, I will have no superconducting coupling at all
-    DO neigh = 1, N_ALL_NEIGHBOURS + N_NEIGHBOURS
+    DO neigh = 0, N_ALL_NEIGHBOURS_UNIT_CELL
       DO i = 1, sc_input % discretization % derived % DIM_POSITIVE_K
         DO j = 1, sc_input % discretization % derived % DIM_POSITIVE_K
           @assertEqual(0., Delta(neigh, i, j), tolerance=1.0e-7)
@@ -223,7 +224,7 @@ SUBROUTINE test_accumulate_delta_real_space()
       & J_tensor % n_nonzero, T)
 
     !But for the interlayer coupling, it should give zero
-    DO neigh = 1, N_ALL_NEIGHBOURS + N_NEIGHBOURS
+    DO neigh = 0, N_ALL_NEIGHBOURS_UNIT_CELL
       DO i = 1, sc_input % discretization % derived % DIM_POSITIVE_K
         DO j = 1, sc_input % discretization % derived % DIM_POSITIVE_K
           ! Because we only compute for nearest neighbours
@@ -255,7 +256,7 @@ END SUBROUTINE test_accumulate_delta_real_space
 !                          & sc_input % discretization % derived % DIM_POSITIVE_K) !! Interaction tensor
 !   REAL(REAL64) :: J_tensor_matrix(sc_input % discretization % derived % DIM_POSITIVE_K**2, &
 !                                 & sc_input % discretization % derived % DIM_POSITIVE_K**2) !! Interaction tensor
-!   COMPLEX(REAL64) :: Delta(N_ALL_NEIGHBOURS + N_NEIGHBOURS, &
+!   COMPLEX(REAL64) :: Delta(N_ALL_NEIGHBOURS_UNIT_CELL, &
 !                          & sc_input % discretization % derived % DIM_POSITIVE_K, &
 !                          & sc_input % discretization % derived % DIM_POSITIVE_K) !! Accumulator for integrand
 !   COMPLEX(REAL64) :: U(sc_input % discretization % derived % DIM, sc_input % discretization % derived % DIM) !! Unitary matrix that diagonalizes the Hamiltonian - from ZGEEV

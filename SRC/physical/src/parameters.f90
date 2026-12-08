@@ -31,11 +31,141 @@ COMPLEX(REAL64), PARAMETER :: imag = CMPLX(0., 1., KIND=REAL64)
 COMPLEX(REAL64), PARAMETER :: c_zero = (0.0d0, 0.0d0) ! So that compiler does not complain about type mismatch between 0 and imag
 COMPLEX(REAL64), PARAMETER :: c_one = (1.0d0, 0.0d0)
 
-!Constants for hexagonal lattice and looping
-INTEGER(INT32), PARAMETER :: N_NEIGHBOURS = 3
-INTEGER(INT32), PARAMETER :: N_NEAREST_NEIGHBOURS = 6 !! Number of nearest neighbours in elementary cell
-INTEGER(INT32), PARAMETER :: N_NEXT_NEIGHBOURS = 6
-INTEGER(INT32), PARAMETER :: N_ALL_NEIGHBOURS = N_NEIGHBOURS + N_NEXT_NEIGHBOURS
+! !Constants for hexagonal lattice and looping
+! INTEGER(INT32), PARAMETER :: N_NEIGHBOURS = 3
+! INTEGER(INT32), PARAMETER :: N_NEAREST_NEIGHBOURS = 6 !! Number of nearest neighbours in elementary cell
+! INTEGER(INT32), PARAMETER :: N_NEXT_NEIGHBOURS = 6
+! INTEGER(INT32), PARAMETER :: N_THIRD_NEIGHBOURS = 6
+! INTEGER(INT32), PARAMETER :: N_FOURTH_NEIGHBOURS = 6
+! INTEGER(INT32), PARAMETER :: N_FIFTH_NEIGHBOURS = 12
+! INTEGER(INT32), PARAMETER :: N_SIXTH_NEIGHBOURS = 6
+! INTEGER(INT32), PARAMETER :: N_ALL_NEIGHBOURS = N_NEIGHBOURS + N_NEXT_NEIGHBOURS
+! #ifdef LONG_RANGE_PAIRING
+! !! Number of distinct bond vectors per unit cell
+! INTEGER(INT32), PARAMETER :: N_ALL_NEIGHBOURS_UNIT_CELL = N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS &
+!                                                       & + N_FOURTH_NEIGHBOURS + N_FIFTH_NEIGHBOURS + N_SIXTH_NEIGHBOURS
+! !! Assumed 0-th index for onsite
+! INTEGER(INT32), PARAMETER :: N_INTRALAT_PAIRINGS = N_NEXT_NEIGHBOURS + N_FOURTH_NEIGHBOURS + N_SIXTH_NEIGHBOURS
+! INTEGER(INT32), PARAMETER :: N_INTERLAT_PAIRINGS = N_NEAREST_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FIFTH_NEIGHBOURS
+! !! Indexing helpers
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTRALAT(0:N_INTRALAT_PAIRINGS) = [ &
+!                              ! Onsite
+!                              0, &
+!                              ! Next-nearest (2nd)
+!                              N_NEAREST_NEIGHBOURS + 1, &
+!                              N_NEAREST_NEIGHBOURS + 2, &
+!                              N_NEAREST_NEIGHBOURS + 3, &
+!                              N_NEAREST_NEIGHBOURS + 4, &
+!                              N_NEAREST_NEIGHBOURS + 5, &
+!                              N_NEAREST_NEIGHBOURS + 6, &
+!                              ! Fourth-nearest (4th)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + 1, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + 2, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + 3, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + 4, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + 5, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + 6, &
+!                              ! Sixth nearest (6th)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + N_FIFTH_NEIGHBOURS + 1, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + N_FIFTH_NEIGHBOURS + 2, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + N_FIFTH_NEIGHBOURS + 3, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + N_FIFTH_NEIGHBOURS + 4, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + N_FIFTH_NEIGHBOURS + 5, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + N_FIFTH_NEIGHBOURS + 6, &
+!                              ]
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTERLAT(N_INTERLAT_PAIRINGS) = [ &
+!                              ! Nearest-neighbours (1st)
+!                              1, &
+!                              2, &
+!                              3, &
+!                              4, &
+!                              5, &
+!                              6, &
+!                              ! Third-nearest (3rd)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 1, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 2, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 3, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 4, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 5, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 6, &
+!                              ! Fifth-nearest (5th)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 1, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 2, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 3, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 4, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 5, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 6, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 7, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 8, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 9, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 10, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 11, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 12]
+
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTERLAT_FORWARD(N_INTERLAT_PAIRINGS / 2) = [ &
+!                              ! Nearest-neighbours (1st)
+!                              1, &
+!                              2, &
+!                              3, &
+!                              ! Third-nearest (3rd)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 1, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 2, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 3, &
+!                              ! Fifth-nearest (5th)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 1, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 2, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 3, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 4, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 5, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 6]
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTERLAT_BACKWARD(N_INTERLAT_PAIRINGS / 2) = [ &
+!                              ! Nearest-neighbours (1st)
+!                              4, &
+!                              5, &
+!                              6, &
+!                              ! Third-nearest (3rd)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 4, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 5, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + 6, &
+!                              ! Fifth-nearest (5th)
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 7, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 8, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 9, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 10, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 11, &
+!                              N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS + N_THIRD_NEIGHBOURS + N_FOURTH_NEIGHBOURS + 12]
+! #else
+! !! Number of distinct bond vectors per unit cell
+! INTEGER(INT32), PARAMETER :: N_ALL_NEIGHBOURS_UNIT_CELL = N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS
+! !! Assumed 0-th index for onsite
+! INTEGER(INT32), PARAMETER :: N_INTRALAT_PAIRINGS = N_NEXT_NEIGHBOURS
+! INTEGER(INT32), PARAMETER :: N_INTERLAT_PAIRINGS = N_NEAREST_NEIGHBOURS
+! !! Indexing helpers
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTRALAT(0:N_INTRALAT_PAIRINGS) = [ &
+!                                                                                 & 0, &
+!                                                                                 & N_NEAREST_NEIGHBOURS + 1, &
+!                                                                                 & N_NEAREST_NEIGHBOURS + 2, &
+!                                                                                 & N_NEAREST_NEIGHBOURS + 3, &
+!                                                                                 & N_NEAREST_NEIGHBOURS + 4, &
+!                                                                                 & N_NEAREST_NEIGHBOURS + 5, &
+!                                                                                 & N_NEAREST_NEIGHBOURS + 6]
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTERLAT(N_INTERLAT_PAIRINGS) = [&
+!                                                                              & 1, &
+!                                                                              & 2, &
+!                                                                              & 3, &
+!                                                                              & 4, &
+!                                                                              & 5, &
+!                                                                              & 6]
+
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTERLAT_FORWARD(N_INTERLAT_PAIRINGS / 2) = [&
+!                                                                              & 1, &
+!                                                                              & 2, &
+!                                                                              & 3]
+! INTEGER(INT32), PARAMETER :: GAMMA_INDEXING_INTERLAT_BACKWARD(N_INTERLAT_PAIRINGS / 2) = [&
+!                                                                              & 4, &
+!                                                                              & 5, &
+!                                                                              & 6]
+! #endif
 INTEGER(INT32), PARAMETER :: SPINS = 2
 
 !Unit conversion factors

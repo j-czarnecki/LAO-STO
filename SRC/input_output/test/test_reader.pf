@@ -27,6 +27,7 @@ USE, INTRINSIC :: iso_fortran_env, ONLY: real64, int32
 USE reader
 USE types
 USE parameters
+USE neighbours
 IMPLICIT NONE
 
 !TODO: Update reader tests!!!
@@ -153,7 +154,7 @@ SUBROUTINE test_get_gamma_sc()
   CHARACTER(LEN=*), PARAMETER :: test_path = "OutputData/Gamma_SC_final.tdat"
 
   CALL SET_HAMILTONIAN_PARAMS(2, 1, discretization)
-  ALLOCATE (Gamma_SC(N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS, discretization % derived % DIM_POSITIVE_K, &
+  ALLOCATE (Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), discretization % derived % DIM_POSITIVE_K, &
                      discretization % derived % DIM_POSITIVE_K, discretization % SUBBANDS))
 
   CALL GET_GAMMA_SC(Gamma_SC, test_path, discretization)
@@ -162,7 +163,7 @@ SUBROUTINE test_get_gamma_sc()
   DO band = 1, discretization % SUBBANDS
     DO i_band = 1, discretization % derived % DIM_POSITIVE_K
       DO j_band = 1, discretization % derived % DIM_POSITIVE_K
-        DO neigh = 1, N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS
+        DO neigh = 0, N_ALL_NEIGHBOURS_UNIT_CELL
           expected_re = idx * meV2au
           expected_im = (idx + 0.1d0) * meV2au
           @assertEqual(expected_re, REAL(Gamma_SC(neigh, i_band, j_band, band)), tol)

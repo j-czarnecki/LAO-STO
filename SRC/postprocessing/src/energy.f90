@@ -32,6 +32,7 @@ USE reader
 USE local_integrand
 USE self_consistency
 USE logger
+USE neighbours
 USE types
 IMPLICIT NONE
 CONTAINS
@@ -48,9 +49,9 @@ SUBROUTINE CALCULATE_DOS(dos_params)
   COMPLEX(REAL64), ALLOCATABLE :: Hamiltonian(:, :), Hamiltonian_const(:, :), Hamiltonian_const_band(:, :)
   REAL(REAL64), ALLOCATABLE :: Energies(:)
 
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :, :)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :)
 #endif
 
@@ -100,9 +101,9 @@ SUBROUTINE CALCULATE_DOS(dos_params)
     ALLOCATE (Hamiltonian_const(DIM, DIM))
     ALLOCATE (Hamiltonian_const_band(DIM, DIM))
     ALLOCATE (Energies(hamiltonian_dim))
-#ifndef BAND_BASIS
-    ALLOCATE (Gamma_SC(N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS, DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
-#else
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+    ALLOCATE (Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
     ALLOCATE (Gamma_SC(DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
 #endif
     ALLOCATE (Charge_dens(DIM_POSITIVE_K, SUBBANDS))
@@ -150,9 +151,9 @@ SUBROUTINE CALCULATE_DOS(dos_params)
         Hamiltonian(:, :) = CMPLX(0., 0., KIND=REAL64)
         CALL COMPUTE_K_DEPENDENT_TERMS(Hamiltonian, kx, ky, sc_input % discretization, sc_input % physical)
         Hamiltonian = Hamiltonian_const_band + Hamiltonian
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
         CALL COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
         CALL COMPUTE_INTERACTIONS_BAND_BASIS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
 #endif
         Hamiltonian = sc_multiplier * Hamiltonian !Should by multiplied by 0.5 if in Nambu space
@@ -183,9 +184,9 @@ SUBROUTINE CALCULATE_DOS(dos_params)
               Hamiltonian(:, :) = CMPLX(0., 0., KIND=REAL64)
               CALL COMPUTE_K_DEPENDENT_TERMS(Hamiltonian, kx, ky, sc_input % discretization, sc_input % physical)
               Hamiltonian = Hamiltonian_const_band + Hamiltonian
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
               CALL COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
               CALL COMPUTE_INTERACTIONS_BAND_BASIS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
 #endif
               Hamiltonian = sc_multiplier * Hamiltonian !Should by multiplied by 0.5 if in Nambu space
@@ -213,9 +214,9 @@ SUBROUTINE CALCULATE_DOS(dos_params)
             Hamiltonian(:, :) = CMPLX(0., 0., KIND=REAL64)
             CALL COMPUTE_K_DEPENDENT_TERMS(Hamiltonian, kx, ky, sc_input % discretization, sc_input % physical)
             Hamiltonian = Hamiltonian_const_band + Hamiltonian
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
             CALL COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
             CALL COMPUTE_INTERACTIONS_BAND_BASIS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
 #endif
             Hamiltonian = sc_multiplier * Hamiltonian !Should by multiplied by 0.5 if in Nambu space
@@ -242,9 +243,9 @@ SUBROUTINE CALCULATE_DOS(dos_params)
             Hamiltonian(:, :) = CMPLX(0., 0., KIND=REAL64)
             CALL COMPUTE_K_DEPENDENT_TERMS(Hamiltonian, kx, ky, sc_input % discretization, sc_input % physical)
             Hamiltonian = Hamiltonian_const_band + Hamiltonian
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
             CALL COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
             CALL COMPUTE_INTERACTIONS_BAND_BASIS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
 #endif
             Hamiltonian = sc_multiplier * Hamiltonian !Should by multiplied by 0.5 if in Nambu space
@@ -321,9 +322,9 @@ SUBROUTINE CALCULATE_DISPERSION(dispersion)
   COMPLEX(REAL64), ALLOCATABLE :: U_k(:, :), U_minus_k(:, :), U_combined(:, :), Hamiltonian_dummy(:, :)
   REAL(REAL64), ALLOCATABLE :: Energies(:)
 
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :, :)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :)
 #endif
   REAL(REAL64), ALLOCATABLE :: Charge_dens(:, :)
@@ -373,9 +374,9 @@ SUBROUTINE CALCULATE_DISPERSION(dispersion)
     ALLOCATE (Hamiltonian_const_band(DIM, DIM))
     ALLOCATE (Hamiltonian_dummy(DIM, DIM))
     ALLOCATE (Energies(hamiltonian_dim))
-#ifndef BAND_BASIS
-    ALLOCATE (Gamma_SC(N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS, DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
-#else
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+    ALLOCATE (Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
     ALLOCATE (Gamma_SC(DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
 #endif
     ALLOCATE (U_k(DIM_POSITIVE_K, DIM_POSITIVE_K))
@@ -435,9 +436,9 @@ SUBROUTINE CALCULATE_DISPERSION(dispersion)
           Hamiltonian(:, :) = CMPLX(0., 0., KIND=REAL64)
           CALL COMPUTE_K_DEPENDENT_TERMS(Hamiltonian, kx, ky, sc_input % discretization, sc_input % physical)
           Hamiltonian = Hamiltonian_const_band + Hamiltonian
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
           CALL COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
           U_k = Hamiltonian(:sc_input % discretization % derived % DIM_POSITIVE_K, &
                           & :sc_input % discretization % derived % DIM_POSITIVE_K)
           U_minus_k = Hamiltonian(sc_input % discretization % derived % DIM_POSITIVE_K + 1:, &
@@ -461,7 +462,7 @@ SUBROUTINE CALCULATE_DISPERSION(dispersion)
 
           CALL DIAGONALIZE_HERMITIAN(Hamiltonian(:hamiltonian_dim, :hamiltonian_dim), Energies(:), hamiltonian_dim)
 
-#ifdef BAND_BASIS
+#if BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
           Hamiltonian_dummy = Hamiltonian
           Hamiltonian(:hamiltonian_dim, :hamiltonian_dim) = MATMUL(U_combined(:hamiltonian_dim, :hamiltonian_dim), &
             & Hamiltonian_dummy(:hamiltonian_dim, :hamiltonian_dim))
@@ -564,18 +565,15 @@ END SUBROUTINE CALCULATE_DISPERSION
 SUBROUTINE CALCULATE_SUPERCONDUCTING_GAP(gap)
 
   TYPE(post_sc_gap_t) :: gap
-  ! CHARACTER(LEN=*), INTENT(IN) :: inputPath !! This should be a path to folder where input.nml resides
-  ! REAL(REAL64), INTENT(IN) :: dE
-  ! INTEGER(INT32), INTENT(IN) :: nBrillouinPoints
   TYPE(sc_input_params_t) :: sc_input
   CHARACTER(LEN=20) :: output_format
 
   COMPLEX(REAL64), ALLOCATABLE :: Hamiltonian(:, :), Hamiltonian_const(:, :), Hamiltonian_const_band(:, :)
   REAL(REAL64), ALLOCATABLE :: Energies(:)
 
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
   COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :, :)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
   COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :)
 #endif
   REAL(REAL64), ALLOCATABLE :: Charge_dens(:, :)
@@ -619,9 +617,9 @@ SUBROUTINE CALCULATE_SUPERCONDUCTING_GAP(gap)
     ALLOCATE (Energies(DIM))
     ALLOCATE (IsFermiSurface(-kx_steps:kx_steps, -ky_steps:ky_steps))
     ALLOCATE (OrbitalAtFermiSurface(-kx_steps:kx_steps, -ky_steps:ky_steps))
-#ifndef BAND_BASIS
-    ALLOCATE (Gamma_SC(N_NEAREST_NEIGHBOURS + N_NEXT_NEIGHBOURS, DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
-#else
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+    ALLOCATE (Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
     ALLOCATE (Gamma_SC(DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
 #endif
     ALLOCATE (Charge_dens(DIM_POSITIVE_K, SUBBANDS))
@@ -667,9 +665,9 @@ SUBROUTINE CALCULATE_SUPERCONDUCTING_GAP(gap)
           Energies(:) = 0.
           CALL COMPUTE_K_DEPENDENT_TERMS(Hamiltonian, kx, ky, sc_input % discretization, sc_input % physical)
           Hamiltonian = Hamiltonian_const_band + Hamiltonian
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
           CALL COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
           CALL COMPUTE_INTERACTIONS_BAND_BASIS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
 #endif
           CALL DIAGONALIZE_HERMITIAN(Hamiltonian(:sc_input % discretization % derived % DIM_POSITIVE_K, &
@@ -701,9 +699,9 @@ SUBROUTINE CALCULATE_SUPERCONDUCTING_GAP(gap)
           Energies(:) = 0.
           CALL COMPUTE_K_DEPENDENT_TERMS(Hamiltonian, kx, ky, sc_input % discretization, sc_input % physical)
           Hamiltonian = Hamiltonian_const_band + Hamiltonian
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
           CALL COMPUTE_INTERACTIONS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
-#else
+#elif BASIS_MODE == HELICAL_BASIS || BASIS_MODE == TRANSFORM_BASIS
           CALL COMPUTE_INTERACTIONS_BAND_BASIS(Hamiltonian, kx, ky, Charge_dens, Gamma_SC, sc_input % discretization, sc_input % physical)
 #endif
           Hamiltonian = 0.5 * Hamiltonian !Should by multiplied by 0.5 if in Nambu space

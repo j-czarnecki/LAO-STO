@@ -35,6 +35,7 @@ USE broydenV2
 USE local_integrand
 USE integrate
 USE self_consistency
+USE neighbours
 USE interaction_factory
 USE types
 USE omp_lib
@@ -43,10 +44,10 @@ IMPLICIT NONE
 
 COMPLEX(REAL64), ALLOCATABLE :: Hamiltonian(:, :), Hamiltonian_const(:, :), Hamiltonian_const_band(:, :), U_transformation(:, :)
 REAL(REAL64), ALLOCATABLE :: Energies(:)
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
 COMPLEX(REAL64), ALLOCATABLE :: Delta_new(:, :, :, :)
 COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :, :), Gamma_SC_new(:, :, :, :)
-#else
+#elif BASIS_MODE == HELICAL_BASIS
 COMPLEX(REAL64), ALLOCATABLE :: Delta_new(:, :, :)
 COMPLEX(REAL64), ALLOCATABLE :: Gamma_SC(:, :, :), Gamma_SC_new(:, :, :)
 #endif
@@ -72,10 +73,10 @@ max_num_threads = omp_get_max_threads()
 CALL INIT_LOGGER()
 WRITE (log_string, *) "Max num threads", max_num_threads
 LOG_INFO(log_string)
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
 WRITE (log_string, *) "RUNNING REAL-SPACE COUPLING MODE"
 LOG_INFO(log_string)
-#else
+#elif BASIS_MODE == HELICAL_BASIS
 WRITE (log_string, *) "RUNNING K-SPACE COUPLING MODE"
 LOG_INFO(log_string)
 #endif
@@ -98,11 +99,11 @@ ASSOCIATE (SUBLATTICES => sc_input % discretization % SUBLATTICES, &
   ALLOCATE (Hamiltonian_const_band(DIM, DIM))
   ALLOCATE (U_transformation(DIM, DIM))
   ALLOCATE (Energies(DIM))
-#ifndef BAND_BASIS
-  ALLOCATE (Delta_new(N_ALL_NEIGHBOURS + N_NEIGHBOURS, DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
-  ALLOCATE (Gamma_SC(N_ALL_NEIGHBOURS + N_NEIGHBOURS, DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
-  ALLOCATE (Gamma_SC_new(N_ALL_NEIGHBOURS + N_NEIGHBOURS, DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
-#else
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
+  ALLOCATE (Delta_new(0:(N_ALL_NEIGHBOURS_UNIT_CELL), DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
+  ALLOCATE (Gamma_SC(0:(N_ALL_NEIGHBOURS_UNIT_CELL), DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
+  ALLOCATE (Gamma_SC_new(0:(N_ALL_NEIGHBOURS_UNIT_CELL), DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
+#elif BASIS_MODE == HELICAL_BASIS
   ALLOCATE (Delta_new(DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
   ALLOCATE (Gamma_SC(DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
   ALLOCATE (Gamma_SC_new(DIM_POSITIVE_K, DIM_POSITIVE_K, SUBBANDS))
@@ -178,10 +179,10 @@ DO sc_iter = 1, sc_input % self_consistency % max_sc_iter
     CALL COMPUTE_SUBBAND_POTENTIAL(Hamiltonian_const_band, band, sc_input % physical % subband_params % Subband_energies, sc_input % discretization)
 
     !Integration over chunks is computed via Romberg algorithm.
-#ifndef BAND_BASIS
+#if BASIS_MODE == SPIN_ORBITAL_BASIS
     CALL ROMBERG_INTEGRATE_OVER_CHUNKS(Hamiltonian_const_band, Gamma_SC(:, :, :, band), Charge_dens(:, band), &
                                       & Delta_new(:, :, :, band), Charge_dens_new(:, band), sc_input)
-#else
+#elif BASIS_MODE == HELICAL_BASIS
     CALL ROMBERG_INTEGRATE_OVER_CHUNKS(Hamiltonian_const_band, Gamma_SC(:, :, band), Charge_dens(:, band), &
                                       & Delta_new(:, :, band), Charge_dens_new(:, band), sc_input)
 #endif
@@ -192,8 +193,6 @@ DO sc_iter = 1, sc_input % self_consistency % max_sc_iter
   !#########################################################################################################################
   !This is a critical section - only one thread can execute that and all thread should have ended their job up to that point
   !#########################################################################################################################
-  !TODO: Check, because probably this is not needed anymor
-  !CALL GET_GAMMAS_FROM_DELTAS(Gamma_SC_new, Delta_new, sc_input % discretization, sc_input % physical % subband_params % nearest_interorb_multiplier, sc_input % physical % subband_params % next_interorb_multiplier)
   Gamma_SC_new = Delta_new
 
   CALL COMPUTE_COOPER_PAIR_HOPPINGS(sc_input % physical % subband_params % cooper_pair_hoppings, &
