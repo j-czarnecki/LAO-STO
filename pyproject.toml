@@ -27,10 +27,10 @@ fitter = "PyScripts.main_fitter:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["GroupTheory*", "Analyzer*", "Runner*", "Fitter*", "PyScripts*"]
+include = ["GroupTheory*", "Analyzer*", "Runner*", "Lattice*", "Fitter*", "PyScripts*"]
 
 [tool.pytest.ini_options]
-testpaths = ["GroupTheory/test"]
+testpaths = ["GroupTheory/test", "Lattice/test"]
 
 [tool.ruff]
 line-length = 120
