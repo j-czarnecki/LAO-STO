@@ -20,10 +20,17 @@
 # arXiv:2508.05075 (2025).
 # https://arxiv.org/abs/2508.05075
 
+import hashlib
 import logging
 import math
+import os
+import pickle
+import tempfile
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
+import pandas as pd
 import sympy as sp
 
 try:
@@ -34,14 +41,23 @@ except ImportError:
 
 # caution: path[0] is reserved for script path (or '' in REPL)
 from sympy.physics.quantum import TensorProduct
+from sympy.printing import latex
 
 import GroupTheory.operator_properties as operator_properties
 from Analyzer.DataHandlers.data_transformer import DataTransformer
+from GroupTheory.basis_matrices import NeighborMode
 from GroupTheory.group_generators import C3vGenerator
 from GroupTheory.particle_exchange import ParticleExchangeOperatorClass
 from GroupTheory.symbolic_symmetry_projector import SymbolicSymmetryProjectorClass
+from Lattice.neighbours_generator import NeighboursGenerator
 
 logger = logging.getLogger(__name__)
+
+# Results of the symbolic computations are cached on disk, keyed by everything they depend on (representation
+# matrices, basis matrices, method arguments). Increase CACHE_VERSION whenever the algorithms producing cached results
+# change, so that results computed by an older version are not loaded.
+CACHE_VERSION = 1
+DEFAULT_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
 
 
 class SymmetryResolver:
@@ -52,9 +68,14 @@ class SymmetryResolver:
     particleExchangeRepresentationsList: list[sp.Matrix],
     basisMatricesList: list[list[sp.Matrix]],
     basisLabelsList: list[list[str]],
+    cacheDir: str | None = DEFAULT_CACHE_DIR,
   ):
     """
     XXXXXXXXXXXXXX
+
+    cacheDir: str | None
+      Directory of the on-disk cache of projection matrices, projector eigenvectors, antisymmetrized eigenvectors,
+      pairing matrices and their basis-matrix decompositions. None disables the on-disk cache.
     """
 
     if not self.__isRepresentationsListCoherentWithBasisMatrices(
@@ -70,10 +91,34 @@ class SymmetryResolver:
     self.particleExchangeRepresentationsList: list[sp.Matrix] = particleExchangeRepresentationsList
     self.basisMatricesList: list[list[sp.Matrix]] = basisMatricesList
     self.basisLabelsList: list[list[str]] = basisLabelsList
+    self.cacheDir: str | None = cacheDir
+
+    # Kept in memory once computed: used for every eigenvector check
+    self.__projectionMatrices: dict[str, sp.Matrix] | None = None
+    self.__exchangeOperator: ParticleExchangeOperatorClass | None = None
 
     self.kx, self.ky = sp.symbols("k_x k_y", real=True)
 
     logger.debug("Intialized SymmetryResolver")
+
+  """ ---------------------------------------------------------------------------------- """
+  """ ---------------------------- Interface methods ----------------------------------- """
+  """ ---------------------------------------------------------------------------------- """
+
+  def getProjectionMatrices(self) -> dict[str, sp.Matrix]:
+    """
+    Projection operators onto every irrep in the tensor-product space. Computed once per object and cached on disk.
+    """
+    if self.__projectionMatrices is None:
+      self.__projectionMatrices = self.__getCached(
+        "projection_matrices",
+        [
+          self.__getMatricesKey(self.c3MatrixRepresentationsList),
+          self.__getMatricesKey(self.sv1MatrixRepresentationsList),
+        ],
+        self.__computeProjectionMatrices,
+      )
+    return self.__projectionMatrices
 
   def getProjectionsEigenvectors(self) -> dict[str, list[tuple[int, int, list[sp.Matrix]]]]:
     """
@@ -81,31 +126,394 @@ class SymmetryResolver:
     to eigenvalues 1 (projected states) for each irreducible representation.
     """
 
-    c3Total = TensorProduct(*self.c3MatrixRepresentationsList)
-    sV1Total = TensorProduct(*self.sv1MatrixRepresentationsList)
-
-    c3vGroup = C3vGenerator(c3Total, sV1Total)
-
-    projector = SymbolicSymmetryProjectorClass(
-      c3vGroup.irrepsTuple, c3vGroup.conjugacyClassesTuple, c3vGroup.chiTabDict, c3vGroup.representationDim
+    return self.__getCached(
+      "projection_eigenvectors",
+      [
+        self.__getMatricesKey(self.c3MatrixRepresentationsList),
+        self.__getMatricesKey(self.sv1MatrixRepresentationsList),
+      ],
+      self.__computeProjectionsEigenvectors,
     )
-    # Save projection matrices for later use
-    projectionMatrices = projector.getProjectionOperators(c3vGroup.getOperationsDict())
-    multiplicities = projector.getMultiplicities(c3vGroup.getOperationsDict())
-    for irrep in multiplicities:
-      logger.info(f"N({irrep}) = {multiplicities[irrep]}")
-    eigenproblem = projector.getDiagonalizedProjections(projectionMatrices)
-    eigenproblem = projector.filterOutProjections(eigenproblem)
-    eigenproblem = projector.getOrthonormalizedProjectionsEigenproblemSolutions(eigenproblem)
-    return eigenproblem
 
   def antisymmetrizeProjectionEigenvectors(
     self,
     eigenvecs: dict[str, list[tuple[int, int, list[sp.Matrix]]]],
   ) -> dict[str, list[sp.Matrix]]:
-    particleExchangeOperator = ParticleExchangeOperatorClass(
-      sp.Matrix(TensorProduct(*self.particleExchangeRepresentationsList))
+    keyParts = [self.__getMatricesKey(self.particleExchangeRepresentationsList)]
+    for irrep, solutions in eigenvecs.items():
+      for eigval, multiplicity, vectors in solutions:
+        keyParts.append(f"{irrep}:{sp.srepr(eigval)}:{multiplicity}:{self.__getMatricesKey(vectors, simplify=False)}")
+    return self.__getCached(
+      "antisymmetrized_eigenvectors", keyParts, lambda: self.__computeAntisymmetrizedEigenvectors(eigenvecs)
     )
+
+  def getRealSpaceIrreducibleRepresentationsPairingMatrices(
+    self,
+    eigenvectors: dict[str, list[sp.Matrix]],
+    nNeighbors: tuple[int, ...],
+    nSublatBasisMatrices: tuple[int, ...],
+    realSpaceSubmodulePosition: int = 1,
+  ) -> dict[str, list[list[sp.Matrix]]]:
+    keyParts = [
+      self.__getMatricesKey(self.c3MatrixRepresentationsList),
+      self.__getMatricesKey(self.sv1MatrixRepresentationsList),
+      self.__getMatricesKey(self.particleExchangeRepresentationsList),
+      *[self.__getMatricesKey(basisMatrices) for basisMatrices in self.basisMatricesList],
+      f"{tuple(nNeighbors)}:{tuple(nSublatBasisMatrices)}:{realSpaceSubmodulePosition}",
+      *[f"{irrep}:{self.__getMatricesKey(vectors, simplify=False)}" for irrep, vectors in eigenvectors.items()],
+    ]
+    return self.__getCached(
+      "pairing_matrices",
+      keyParts,
+      lambda: self.__computePairingMatrices(eigenvectors, nNeighbors, nSublatBasisMatrices, realSpaceSubmodulePosition),
+    )
+
+  def checkIrrepsOrthonormality(
+    self,
+    pairingMatricesIrDict: dict[str, list[list[sp.Matrix]]],
+  ) -> bool:
+    checkPassed = True
+    # Check that all basis functions are orthonormal
+    for n_ir, irrep_n in enumerate(pairingMatricesIrDict.keys()):
+      for m_ir, irrep_m in enumerate(pairingMatricesIrDict.keys()):
+        if m_ir < n_ir:
+          continue
+        pairing_matrices_n = pairingMatricesIrDict[irrep_n]
+        pairing_matrices_m = pairingMatricesIrDict[irrep_m]
+
+        for i_n, delta_list_n in enumerate(pairing_matrices_n):
+          for j_m, delta_list_m in enumerate(pairing_matrices_m):
+            # Within the same irrep the Gram matrix is Hermitian, so only j_m >= i_n is checked.
+            # Between different irreps all pairs (i_n, j_m) are independent and have to be checked.
+            if (m_ir == n_ir) and (j_m < i_n):
+              continue
+            projection = sp.S(0)
+            for ii_n, delta_n in enumerate(delta_list_n):
+              delta_m = delta_list_m[ii_n]
+              projection += (delta_n.H * delta_m).trace()  # Frobenius inner product (elementwise matrix multiplication)
+            # Accumulated exactly, compared numerically: deciding symbolically that an expression vanishes requires
+            # sp.simplify for every pair, which is slow and not always conclusive.
+            projection = complex(sp.N(projection))
+            if n_ir != m_ir:
+              if not np.isclose(projection, 0):
+                logger.warning(f"Irrep_n: {irrep_n}, irrep_m: {irrep_m}")
+                logger.warning(f"Projection value error for i_n: {i_n} and j_m: {j_m}: {projection}")
+                checkPassed = False
+            else:
+              if (i_n != j_m) and (not np.isclose(projection, 0)):
+                logger.warning(f"Irrep_n: {irrep_n}, irrep_m: {irrep_m}")
+                logger.warning(f"Projection value error for i_n: {i_n} and j_m: {j_m}: {projection}")
+                checkPassed = False
+              elif (i_n == j_m) and (not np.isclose(projection, 1)):
+                logger.warning(f"Irrep_n: {irrep_n}, irrep_m: {irrep_m}")
+                logger.warning(f"Projection value error for i_n: {i_n} and j_m: {j_m}: {projection}")
+                checkPassed = False
+
+    return checkPassed
+
+  def matricizeIrrepEigenvector(
+    self,
+    eigenvector: sp.Matrix,
+    realSpaceSubmodulePosition: int | None = None,
+    nNeighbors: tuple[int, ...] | None = None,
+    nSublatBasisMatrices: tuple[int, ...] | None = None,
+  ) -> list[sp.Matrix]:
+    """
+    Given an eigenvector of symmetry projector operators in real space,
+    transforms it into a list of pairing matrices in real space.
+
+    Parameters:
+    eigenvector: sp.Matrix
+      1D eigenvector of projection operator in real space.
+
+    Returns:
+    irrepMatrixAntisymmetrized: sp.Matrix
+      2D pairing matrix in reciprocal space.
+    """
+
+    if (realSpaceSubmodulePosition is not None) and ((nNeighbors is None) or (nSublatBasisMatrices is None)):
+      raise Exception("If last degree of freedom is real space, number of neighbors has to be specified.")
+
+    if (realSpaceSubmodulePosition is not None) and (len(nNeighbors) != len(nSublatBasisMatrices)):
+      raise Exception(
+        f"Lengths of nNeighbors and nSublatBasisMatrices must match, but are {len(nNeighbors)} and {len(nSublatBasisMatrices)}"
+      )
+
+    nBasisMatricesPerDegreeOfFreedom = tuple([len(basisMatrices) for basisMatrices in self.basisMatricesList])
+
+    nTotalNeighbors = 1
+    if realSpaceSubmodulePosition is not None:
+      nTotalNeighbors = int(math.fsum(nNeighbors))
+    basisMatricesPerNeighbor = [None for _ in range(nTotalNeighbors)]
+
+    for i in range(sp.shape(eigenvector)[0]):
+      eigvecElem = eigenvector[i]
+      degreeOfFreedomIndices = self.getDegreeOfFreedomIndices(i, nBasisMatricesPerDegreeOfFreedom)
+      basisMatrices = []
+      for j in range(len(degreeOfFreedomIndices)):
+        basisMatrices.append(self.basisMatricesList[j][degreeOfFreedomIndices[j]])
+      totalBasisMatrix = TensorProduct(*basisMatrices)
+      totalBasisMatrix *= eigvecElem
+      if realSpaceSubmodulePosition is not None:
+        neighborIndex = self.getNeighborIndexFromRealSpaceIndex(
+          degreeOfFreedomIndices[realSpaceSubmodulePosition], nNeighbors, nSublatBasisMatrices
+        )
+        if basisMatricesPerNeighbor[neighborIndex] is None:
+          basisMatricesPerNeighbor[neighborIndex] = totalBasisMatrix
+        else:
+          basisMatricesPerNeighbor[neighborIndex] += totalBasisMatrix
+      else:
+        if basisMatricesPerNeighbor[0] is None:
+          basisMatricesPerNeighbor[0] = totalBasisMatrix
+        else:
+          basisMatricesPerNeighbor[0] += totalBasisMatrix
+
+    return basisMatricesPerNeighbor
+
+  def getEigenvectorBasisComponents(
+    self,
+    projectionEigenvectorMatricized: sp.Matrix,
+    neighborIndex: int | None = None,
+    realSpaceSubmodulePosition: int | None = None,
+    nNeighbors: tuple[int, ...] | None = None,
+    nSublatBasisMatrices: tuple[int, ...] | None = None,
+  ):
+    """
+    Decomposes a matricized pairing matrix into the tensor-product basis matrices.
+
+    Parameters:
+    projectionEigenvectorMatricized: sp.Matrix
+      Pairing matrix of a single pairing vector, i.e. one element of the list returned by matricizeIrrepEigenvector.
+    neighborIndex: int | None
+      Index of the pairing vector the matrix belongs to (its position in the list returned by
+      matricizeIrrepEigenvector). Once matricized, real-space basis matrices of different pairing vectors are
+      identical (only the sublattice matrix is left), so without this index the matrix is attributed to the basis
+      matrices of every pairing vector. If given, only basis matrices of this pairing vector are considered.
+      Requires realSpaceSubmodulePosition, nNeighbors and nSublatBasisMatrices, as in matricizeIrrepEigenvector.
+    """
+
+    if (neighborIndex is not None) and (
+      (realSpaceSubmodulePosition is None) or (nNeighbors is None) or (nSublatBasisMatrices is None)
+    ):
+      raise Exception(
+        "If neighborIndex is specified, realSpaceSubmodulePosition, nNeighbors and nSublatBasisMatrices have to be "
+        "specified too."
+      )
+
+    nBasisMatricesPerDegreeOfFreedom = tuple([len(basisMatrices) for basisMatrices in self.basisMatricesList])
+    nBasisMatrixCombinations = math.prod(nBasisMatricesPerDegreeOfFreedom)
+
+    nonzeroContributions = []
+    nonzeroContributionsValues = []
+    nonzeroContributionsLabels = []
+
+    for n in range(nBasisMatrixCombinations):
+      degreeOfFreedomIndices = self.getDegreeOfFreedomIndices(n, nBasisMatricesPerDegreeOfFreedom)
+      if neighborIndex is not None:
+        basisMatrixNeighborIndex = self.getNeighborIndexFromRealSpaceIndex(
+          degreeOfFreedomIndices[realSpaceSubmodulePosition], nNeighbors, nSublatBasisMatrices
+        )
+        if basisMatrixNeighborIndex != neighborIndex:
+          continue
+      basisMatrices = []
+      basisLabels = []
+      for j in range(len(degreeOfFreedomIndices)):
+        basisMatrices.append(self.basisMatricesList[j][degreeOfFreedomIndices[j]])
+        basisLabels.append(self.basisLabelsList[j][degreeOfFreedomIndices[j]])
+      totalBasisMatrix: sp.Matrix = TensorProduct(*basisMatrices)
+
+      contribution = sp.simplify((totalBasisMatrix.H * projectionEigenvectorMatricized).trace())
+      if not sp.Eq(contribution, sp.S(0)):
+        nonzeroContributions.append(degreeOfFreedomIndices)
+        nonzeroContributionsValues.append(contribution)
+        nonzeroContributionsLabels.append(tuple(basisLabels))
+
+    return nonzeroContributions, nonzeroContributionsValues, nonzeroContributionsLabels
+
+  def getPairingMatricesDecomposition(
+    self,
+    pairingMatricesIrDict: dict[str, list[list[sp.Matrix]]],
+    realSpaceSubmodulePosition: int = 1,
+  ) -> pd.DataFrame:
+    """
+    Decomposes every symmetry-resolved pairing matrix of a single coordination shell into the tensor-product basis
+    matrices. Independent of the pairing amplitudes, merge the result with the output of
+    DataTransformer.transformRawGammaDataframeToSymmetryResolved on the 'symmetry' column.
+    The decomposition is cached without labels, labels are taken from basisLabelsList of this object.
+
+    Parameters:
+    pairingMatricesIrDict: dict[str, list[list[sp.Matrix]]]
+      Output of getRealSpaceIrreducibleRepresentationsPairingMatrices for a single shell.
+    realSpaceSubmodulePosition: int
+      Position of the real-space (sublattice, pairing vector) degree of freedom in the tensor product.
+
+    Returns:
+    pd.DataFrame with one row per pairing matrix and columns
+      symmetry: name, as in DataTransformer.transformRawGammaDataframeToSymmetryResolved,
+      irrep: irreducible representation,
+      basisComponents: list of (coefficient, labels of the basis matrices per degree of freedom), in the order of the
+        eigenvector components,
+      basisMatricesLabel: LaTeX label of the decomposition.
+    """
+    keyParts = [
+      *[self.__getMatricesKey(basisMatrices) for basisMatrices in self.basisMatricesList],
+      str(realSpaceSubmodulePosition),
+    ]
+    for irrep, pairingMatrices in pairingMatricesIrDict.items():
+      for deltaList in pairingMatrices:
+        keyParts.append(f"{irrep}:{self.__getMatricesKey(deltaList, simplify=False)}")
+    decomposition = self.__getCached(
+      "pairing_matrices_decomposition",
+      keyParts,
+      lambda: self.__computePairingMatricesDecomposition(pairingMatricesIrDict, realSpaceSubmodulePosition),
+    )
+
+    rows: list[dict] = []
+    for irrep, i, components in decomposition:
+      basisComponents = [
+        (value, tuple(self.basisLabelsList[d][index] for d, index in enumerate(indices)))
+        for indices, value in components
+      ]
+      rows.append({
+        "symmetry": DataTransformer.getSymmetryName(irrep, i),
+        "irrep": irrep,
+        "basisComponents": basisComponents,
+        "basisMatricesLabel": SymmetryResolver.__getComponentsLabel(basisComponents),
+      })
+    return pd.DataFrame(rows)
+
+  def getReciprocalSpaceMatrix(
+    self,
+    realSpaceMatrices: list[sp.Matrix],
+    shell: NeighborMode | int,
+    nSpins: int,
+    nOrbitals: int,
+    nSublats: int,
+  ) -> sp.Matrix:
+    """
+    Fourier transforms pairing matrices of a single coordination shell to reciprocal space,
+    consistently with COMPUTE_SC: element (i, j) of the k-th matrix acquires the phase exp(i k * r), where r is the
+    k-th pairing vector of the shell for sublattice classes c = (sublattice_j - sublattice_i) mod 3 equal to 0 or 2,
+    and minus the k-th pairing vector for c = 1. Elements whose sublattice class does not belong to the shell vanish.
+
+    Parameters:
+    realSpaceMatrices: list[sp.Matrix]
+      One matrix per pairing vector of the shell, see DataTransformer.transformGammaDataframeToSympyMatrices.
+    shell: NeighborMode | int
+      Number of the coordination shell (0: onsite, 1: nearest, 2: next-nearest, ...).
+    """
+    shellIndex = shell.value if isinstance(shell, NeighborMode) else shell
+    shellInfo = NeighboursGenerator().getShell(shellIndex)
+
+    if len(realSpaceMatrices) != len(shellInfo.vectors):
+      raise ValueError(
+        f"Got {len(realSpaceMatrices)} matrices, but shell r={shellInfo.index} has {len(shellInfo.vectors)} pairing vectors."
+      )
+
+    kVector = sp.Matrix([self.kx, self.ky])
+    phases = [vector.dot(kVector) for vector in shellInfo.vectors]
+
+    matrixDim = sp.shape(realSpaceMatrices[0])[0]
+    gammaReciprocal: sp.Matrix = sp.Matrix.zeros(matrixDim)
+
+    for iMatrix in range(matrixDim):
+      _, iSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(iMatrix + 1, nSpins, nOrbitals, nSublats)
+      for jMatrix in range(matrixDim):
+        _, jSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(jMatrix + 1, nSpins, nOrbitals, nSublats)
+
+        sublatticeClass = (jSublatIndex - iSublatIndex) % 3
+        if sublatticeClass not in shellInfo.fortranIndices:
+          continue
+        sign = -1 if sublatticeClass == 1 else 1
+        for matrix, phase in zip(realSpaceMatrices, phases):
+          gammaReciprocal[iMatrix, jMatrix] += matrix[iMatrix, jMatrix] * sp.exp(sp.I * sign * phase)
+
+    return gammaReciprocal
+
+  def isProjectorProperEigenvector(self, irrep: str, vector: sp.Matrix) -> bool:
+    projector = self.getProjectionMatrices()[irrep]
+    result = projector * vector
+    difference = sp.simplify(vector - result)
+    return sp.zeros(*sp.shape(difference)) == difference
+
+  def isExchangeAntisymmetricEigenvector(self, vector: sp.Matrix) -> bool:
+    particleExchangeOperator = self.__getExchangeOperator()
+    result = particleExchangeOperator.particleExchangeOperatorMatrix * vector
+    # Particle exchange should yield eigenvalues -1 so that
+    # $\Epsilon \vec{v} = - \vec{v}$
+    difference = sp.simplify(vector + result)
+    return sp.zeros(*sp.shape(difference)) == difference
+
+  @staticmethod
+  def getDegreeOfFreedomIndices(
+    vectorizedIndex: int, nBasisMatricesPerDegreeOfFreedom: tuple[int, ...]
+  ) -> tuple[int, ...]:
+    if len(nBasisMatricesPerDegreeOfFreedom) == 1:
+      return (vectorizedIndex,)
+
+    maxVectorLen = math.prod(nBasisMatricesPerDegreeOfFreedom)
+
+    if vectorizedIndex > maxVectorLen - 1:
+      raise Exception(
+        f"vectorizedIndex is higher than expected: {vectorizedIndex}, for specified numbers of basis matrices: {nBasisMatricesPerDegreeOfFreedom}"
+      )
+
+    degreeOfFreedomIndices = []
+
+    innerIndex = vectorizedIndex
+    for nBasisMatrices in nBasisMatricesPerDegreeOfFreedom:
+      maxVectorLen = maxVectorLen // nBasisMatrices
+      index = innerIndex // maxVectorLen
+      if index > nBasisMatrices - 1:
+        raise Exception("Index higher than number of basis matrices")
+      degreeOfFreedomIndices.append(innerIndex // maxVectorLen)
+      innerIndex = innerIndex % maxVectorLen
+    return tuple(degreeOfFreedomIndices)
+
+  @staticmethod
+  def getNeighborIndexFromRealSpaceIndex(
+    realSpaceIndex: int,
+    nNeighbors: tuple[int, ...],
+    nSublatBasisMatrices: tuple[int, ...],
+  ) -> int | None:
+    # Check which neighbor type is that - onsite, nearest, next etc.
+    indexAcc = 0
+    for i in range(len(nNeighbors)):
+      if realSpaceIndex < indexAcc + nNeighbors[i] * nSublatBasisMatrices[i]:
+        indexNormalized = realSpaceIndex - indexAcc
+        neighborIndexInThisType = indexNormalized % nNeighbors[i]
+        nPreviousNeighbors = 0
+        if i > 0:
+          nPreviousNeighbors = int(math.fsum(nNeighbors[:i]))
+        neighborIndexTotal = neighborIndexInThisType + nPreviousNeighbors
+        return neighborIndexTotal
+      else:
+        indexAcc += nNeighbors[i] * nSublatBasisMatrices[i]
+    return None
+
+  """ ---------------------------------------------------------------------------------- """
+  """ ---------------------------- Private methods ------------------------------------- """
+  """ ---------------------------------------------------------------------------------- """
+
+  def __computeProjectionMatrices(self) -> dict[str, sp.Matrix]:
+    c3vGroup, projector = self.__getGroupAndProjector()
+    return projector.getProjectionOperators(c3vGroup.getOperationsDict())
+
+  def __computeProjectionsEigenvectors(self) -> dict[str, list[tuple[int, int, list[sp.Matrix]]]]:
+    c3vGroup, projector = self.__getGroupAndProjector()
+    multiplicities = projector.getMultiplicities(c3vGroup.getOperationsDict())
+    for irrep in multiplicities:
+      logger.info(f"N({irrep}) = {multiplicities[irrep]}")
+    eigenproblem = projector.getDiagonalizedProjections(self.getProjectionMatrices())
+    eigenproblem = projector.filterOutProjections(eigenproblem)
+    eigenproblem = projector.getOrthonormalizedProjectionsEigenproblemSolutions(eigenproblem)
+    return eigenproblem
+
+  def __computeAntisymmetrizedEigenvectors(
+    self,
+    eigenvecs: dict[str, list[tuple[int, int, list[sp.Matrix]]]],
+  ) -> dict[str, list[sp.Matrix]]:
+    particleExchangeOperator = self.__getExchangeOperator()
 
     # Write particle swap operator in the basis of eigenvectors of projection operators
     irrepAntisymmetrizedBasisVectors: dict[str, list[sp.Matrix]] = {}
@@ -176,14 +584,14 @@ class SymmetryResolver:
 
     return irrepAntisymmetrizedBasisVectors
 
-  def getRealSpaceIrreducibleRepresentationsPairingMatrices(
+  def __computePairingMatrices(
     self,
     eigenvectors: dict[str, list[sp.Matrix]],
     nNeighbors: tuple[int, ...],
     nSublatBasisMatrices: tuple[int, ...],
-    realSpaceSubmodulePosition: int = 1,
-  ) -> dict[str, list[sp.Matrix]]:
-    pairingMatricesIrDict: dict[str, list[sp.Matrix]] = {}
+    realSpaceSubmodulePosition: int,
+  ) -> dict[str, list[list[sp.Matrix]]]:
+    pairingMatricesIrDict: dict[str, list[list[sp.Matrix]]] = {}
     for irrep, irEigvecs in eigenvectors.items():
       logger.debug(f" ######## irrep: {irrep} ########")
       irrepMatrices = []
@@ -217,245 +625,127 @@ class SymmetryResolver:
       pairingMatricesIrDict[irrep] = irrepMatrices
     return pairingMatricesIrDict
 
-  def checkIrrepsOrthonormality(
+  def __computePairingMatricesDecomposition(
     self,
-    pairingMatricesIrDict: dict[str, list[sp.Matrix]],
-  ) -> bool:
-    checkPassed = True
-    # Check that basis functions from different irreps are orthogonal
-    for n_ir, irrep_n in enumerate(pairingMatricesIrDict.keys()):
-      for m_ir, irrep_m in enumerate(pairingMatricesIrDict.keys()):
-        if n_ir != m_ir:
-          pairing_matrices_n = pairingMatricesIrDict[irrep_n]
-          pairing_matrices_m = pairingMatricesIrDict[irrep_m]
+    pairingMatricesIrDict: dict[str, list[list[sp.Matrix]]],
+    realSpaceSubmodulePosition: int,
+  ) -> list[tuple[str, int, list[tuple[tuple[int, ...], sp.Expr]]]]:
+    # Labels are not stored: shells with identical representations share the decomposition, but not the labels
+    nRealSpaceBasisMatrices = len(self.basisMatricesList[realSpaceSubmodulePosition])
 
-          for i_n, delta_list_n in enumerate(pairing_matrices_n):
-            for j_m, delta_list_m in enumerate(pairing_matrices_m):
-              projection = 0
-              for ii_n, delta_n in enumerate(delta_list_n):
-                delta_m = delta_list_m[ii_n]
-                projection += (
-                  delta_n.H * delta_m
-                ).trace()  # Frobenius inner product (elementwise matrix multiplication)
-              if i_n != j_m and not np.isclose(projection, 0):
-                logger.warning(f"Irrep_n: {irrep_n}, irrep_m: {irrep_m}")
-                logger.warning(f"Projection value error for i_n: {i_n} and j_m: {j_m}: {projection}")
-                checkPassed = False
-              if (i_n == j_m) and (irrep_n == irrep_m) and (not np.isclose(projection, 1)):
-                logger.warning(f"Irrep_n: {irrep_n}, irrep_m: {irrep_m}")
-                logger.warning(f"Projection value error for i_n: {i_n} and j_m: {j_m}: {projection}")
-                checkPassed = False
+    decomposition = []
+    for irrep, pairingMatrices in pairingMatricesIrDict.items():
+      for i, deltaList in enumerate(pairingMatrices):
+        nVectors = len(deltaList)
+        if nRealSpaceBasisMatrices % nVectors != 0:
+          raise ValueError(
+            f"{nRealSpaceBasisMatrices} real-space basis matrices cannot be split into {nVectors} pairing vectors. "
+            "pairingMatricesIrDict has to be built for the same single shell as this SymmetryResolver."
+          )
 
-    return checkPassed
+        components: list[tuple[tuple[int, ...], sp.Expr]] = []
+        for neighborIndex, delta in enumerate(deltaList):
+          indices, values, _ = self.getEigenvectorBasisComponents(
+            delta,
+            neighborIndex=neighborIndex,
+            realSpaceSubmodulePosition=realSpaceSubmodulePosition,
+            nNeighbors=(nVectors,),
+            nSublatBasisMatrices=(nRealSpaceBasisMatrices // nVectors,),
+          )
+          components.extend(zip(indices, values))
+        # Degree-of-freedom indices in lexicographic order are the order of the eigenvector components
+        components.sort(key=lambda component: component[0])
+        decomposition.append((irrep, i, components))
+    return decomposition
 
-  def matricizeIrrepEigenvector(
-    self,
-    eigenvector: sp.Matrix,
-    realSpaceSubmodulePosition: int | None = None,
-    nNeighbors: tuple[int, ...] | None = None,
-    nSublatBasisMatrices: tuple[int, ...] | None = None,
-  ) -> list[sp.Matrix]:
-    """
-    Given an eigenvector of symmetry projector operators in real space,
-    transforms it into a list of pairing matrices in real space.
+  @staticmethod
+  def __getComponentsLabel(basisComponents: list[tuple[sp.Expr, tuple[str, ...]]]) -> str:
+    """LaTeX label of a decomposition, e.g. $\\frac{\\sqrt{6}}{6} \\sigma_0 \\alpha d_{yz} - ...$."""
+    if len(basisComponents) == 0:
+      return "$0$"
+    terms = []
+    for coefficient, labels in basisComponents:
+      sign = "-" if coefficient.could_extract_minus_sign() else "+"
+      magnitude = -coefficient if sign == "-" else coefficient
+      coefficientLabel = "" if sp.Eq(magnitude, 1) else f"{latex(magnitude)} "
+      terms.append(f"{sign} {coefficientLabel}{' '.join(labels)}")
+    label = " ".join(terms)
+    label = label[2:] if label.startswith("+ ") else label
+    return f"${label}$"
 
-    Parameters:
-    eigenvector: sp.Matrix
-      1D eigenvector of projection operator in real space.
-
-    Returns:
-    irrepMatrixAntisymmetrized: sp.Matrix
-      2D pairing matrix in reciprocal space.
-    """
-
-    if (realSpaceSubmodulePosition is not None) and ((nNeighbors is None) or (nSublatBasisMatrices is None)):
-      raise Exception("If last degree of freedom is real space, number of neighbors has to be specified.")
-
-    if (realSpaceSubmodulePosition is not None) and (len(nNeighbors) != len(nSublatBasisMatrices)):
-      raise Exception(
-        f"Lengths of nNeighbors and nSublatBasisMatrices must match, but are {len(nNeighbors)} and {len(nSublatBasisMatrices)}"
-      )
-
-    nBasisMatricesPerDegreeOfFreedom = tuple([len(basisMatrices) for basisMatrices in self.basisMatricesList])
-
-    nTotalNeighbors = 1
-    if realSpaceSubmodulePosition is not None:
-      nTotalNeighbors = int(math.fsum(nNeighbors))
-    basisMatricesPerNeighbor = [None for _ in range(nTotalNeighbors)]
-
-    for i in range(sp.shape(eigenvector)[0]):
-      eigvecElem = eigenvector[i]
-      degreeOfFreedomIndices = self.getDegreeOfFreedomIndices(i, nBasisMatricesPerDegreeOfFreedom)
-      basisMatrices = []
-      for j in range(len(degreeOfFreedomIndices)):
-        basisMatrices.append(self.basisMatricesList[j][degreeOfFreedomIndices[j]])
-      totalBasisMatrix = TensorProduct(*basisMatrices)
-      totalBasisMatrix *= eigvecElem
-      if realSpaceSubmodulePosition is not None:
-        neighborIndex = self.getNeighborIndexFromRealSpaceIndex(
-          degreeOfFreedomIndices[realSpaceSubmodulePosition], nNeighbors, nSublatBasisMatrices
-        )
-        if basisMatricesPerNeighbor[neighborIndex] is None:
-          basisMatricesPerNeighbor[neighborIndex] = totalBasisMatrix
-        else:
-          basisMatricesPerNeighbor[neighborIndex] += totalBasisMatrix
-      else:
-        if basisMatricesPerNeighbor[0] is None:
-          basisMatricesPerNeighbor[0] = totalBasisMatrix
-        else:
-          basisMatricesPerNeighbor[0] += totalBasisMatrix
-
-    return basisMatricesPerNeighbor
-
-  def getEigenvectorBasisComponents(
-    self,
-    projectionEigenvectorMatricized: sp.Matrix,
-  ):
-    nBasisMatricesPerDegreeOfFreedom = tuple([len(basisMatrices) for basisMatrices in self.basisMatricesList])
-    nBasisMatrixCombinations = math.prod(nBasisMatricesPerDegreeOfFreedom)
-
-    nonzeroContributions = []
-    nonzeroContributionsValues = []
-    nonzeroContributionsLabels = []
-
-    for n in range(nBasisMatrixCombinations):
-      degreeOfFreedomIndices = self.getDegreeOfFreedomIndices(n, nBasisMatricesPerDegreeOfFreedom)
-      basisMatrices = []
-      basisLabels = []
-      for j in range(len(degreeOfFreedomIndices)):
-        basisMatrices.append(self.basisMatricesList[j][degreeOfFreedomIndices[j]])
-        basisLabels.append(self.basisLabelsList[j][degreeOfFreedomIndices[j]])
-      totalBasisMatrix: sp.Matrix = TensorProduct(*basisMatrices)
-
-      contribution = sp.simplify((totalBasisMatrix.H * projectionEigenvectorMatricized).trace())
-      if not sp.Eq(contribution, sp.S(0)):
-        nonzeroContributions.append(degreeOfFreedomIndices)
-        nonzeroContributionsValues.append(contribution)
-        nonzeroContributionsLabels.append(tuple(basisLabels))
-
-    return nonzeroContributions, nonzeroContributionsValues, nonzeroContributionsLabels
-
-  def getReciprocalSpaceMatrix(
-    self,
-    realSpaceMatrices: list[sp.Matrix],
-    nSpins: int,
-    nOrbitals: int,
-    nSublats: int,
-  ) -> sp.Matrix:
-    k1 = self.ky
-    k2 = sp.sqrt(3) / sp.S(2) * self.kx - sp.Rational(1, 2) * self.ky
-    k3 = -sp.sqrt(3) / sp.S(2) * self.kx - sp.Rational(1, 2) * self.ky
-    nearestReiprocalBasis = [k1, k2, k3]
-
-    k1Next = sp.sqrt(3) * self.kx
-    k2Next = sp.sqrt(3) / sp.S(2) * self.kx + sp.Rational(3, 2) * self.ky
-    k3Next = -sp.sqrt(3) / sp.S(2) * self.kx + sp.Rational(3, 2) * self.ky
-    nextReciprocalBasis = [k1Next, k2Next, k3Next, -k1Next, -k2Next, -k3Next]
-
-    # Assume that we always have only onsite, nearest and next nearest neighbors.
-    onsiteGammaMatrices = [realSpaceMatrices[0]]
-    nearestGammaMatrices = realSpaceMatrices[1:4]
-    nextGammaMatrices = realSpaceMatrices[4:]
-
-    matrixDim = sp.shape(onsiteGammaMatrices[0])[0]
-    gammaReciprocal: sp.Matrix = sp.Matrix.zeros(matrixDim)
-
-    # Onsite pairing
-    for matrix in onsiteGammaMatrices:
-      gammaReciprocal += matrix
-
-    # Nearest pairing
-    for i, matrix in enumerate(nearestGammaMatrices):
-      for iMatrix in range(matrixDim):
-        for jMatrix in range(matrixDim):
-          _, iSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(iMatrix, nSpins, nOrbitals, nSublats)
-          _, jSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(jMatrix, nSpins, nOrbitals, nSublats)
-
-          if jSublatIndex > iSublatIndex:
-            gammaReciprocal[iMatrix, jMatrix] += matrix[iMatrix, jMatrix] * sp.exp(sp.I * nearestReiprocalBasis[i])
-          elif jSublatIndex < iSublatIndex:
-            gammaReciprocal[iMatrix, jMatrix] += matrix[iMatrix, jMatrix] * sp.exp(-sp.I * nearestReiprocalBasis[i])
-
-    # Next pairing
-    for i, matrix in enumerate(nextGammaMatrices):
-      gammaReciprocal += matrix * sp.exp(sp.I * nextReciprocalBasis[i])
-
-    return gammaReciprocal
-
-  # TODO: Reconsider the logic of this function. Particularly, at what level this check should be performed to optimize for performance.
-  def isProjectorProperEigenvector(self, irrep: str, vector: sp.Matrix) -> bool:
+  def __getGroupAndProjector(self) -> tuple[C3vGenerator, SymbolicSymmetryProjectorClass]:
     c3Total = TensorProduct(*self.c3MatrixRepresentationsList)
     sV1Total = TensorProduct(*self.sv1MatrixRepresentationsList)
-
     c3vGroup = C3vGenerator(c3Total, sV1Total)
-
-    symmetryResolver = SymbolicSymmetryProjectorClass(
+    projector = SymbolicSymmetryProjectorClass(
       c3vGroup.irrepsTuple, c3vGroup.conjugacyClassesTuple, c3vGroup.chiTabDict, c3vGroup.representationDim
     )
-    # Save projection matrices for later use
-    projectionMatrices = symmetryResolver.getProjectionOperators(c3vGroup.getOperationsDict())
+    return c3vGroup, projector
 
-    projector = projectionMatrices[irrep]
-    result = projector * vector
-    difference = sp.simplify(vector - result)
-    return sp.zeros(*sp.shape(difference)) == difference
-
-  def isExchangeAntisymmetricEigenvector(self, vector: sp.Matrix) -> bool:
-    particleExchangeOperator = ParticleExchangeOperatorClass(
-      sp.Matrix(TensorProduct(*self.particleExchangeRepresentationsList))
-    )
-    result = particleExchangeOperator.particleExchangeOperatorMatrix * vector
-    # Particle exchange should yield eigenvalues -1 so that
-    # $\Epsilon \vec{v} = - \vec{v}$
-    difference = sp.simplify(vector + result)
-    return sp.zeros(*sp.shape(difference)) == difference
-
-  @staticmethod
-  def getDegreeOfFreedomIndices(
-    vectorizedIndex: int, nBasisMatricesPerDegreeOfFreedom: tuple[int, ...]
-  ) -> tuple[int, ...]:
-    if len(nBasisMatricesPerDegreeOfFreedom) == 1:
-      return (vectorizedIndex,)
-
-    maxVectorLen = math.prod(nBasisMatricesPerDegreeOfFreedom)
-
-    if vectorizedIndex > maxVectorLen - 1:
-      raise Exception(
-        f"vectorizedIndex is higher than expected: {vectorizedIndex}, for specified numbers of basis matrices: {nBasisMatricesPerDegreeOfFreedom}"
+  def __getExchangeOperator(self) -> ParticleExchangeOperatorClass:
+    if self.__exchangeOperator is None:
+      self.__exchangeOperator = ParticleExchangeOperatorClass(
+        sp.Matrix(TensorProduct(*self.particleExchangeRepresentationsList))
       )
+    return self.__exchangeOperator
 
-    degreeOfFreedomIndices = []
+  def __getCached(self, name: str, keyParts: list[str], compute: Callable[[], Any]) -> Any:
+    """
+    Returns the result of compute() from the on-disk cache if present, otherwise computes and stores it.
+    The cache key is the hash of CACHE_VERSION, name and keyParts, which have to contain everything the result depends
+    on.
+    """
+    if self.cacheDir is None:
+      return compute()
 
-    innerIndex = vectorizedIndex
-    for nBasisMatrices in nBasisMatricesPerDegreeOfFreedom:
-      maxVectorLen = maxVectorLen // nBasisMatrices
-      index = innerIndex // maxVectorLen
-      if index > nBasisMatrices - 1:
-        raise Exception("Index higher than number of basis matrices")
-      degreeOfFreedomIndices.append(innerIndex // maxVectorLen)
-      innerIndex = innerIndex % maxVectorLen
-    return tuple(degreeOfFreedomIndices)
+    keyHash = hashlib.sha256("\n".join([f"version={CACHE_VERSION}", name, *keyParts]).encode()).hexdigest()
+    directory = os.path.join(self.cacheDir, name)
+    path = os.path.join(directory, f"{keyHash}.pkl")
+
+    if os.path.exists(path):
+      try:
+        with open(path, "rb") as cacheFile:
+          result = pickle.load(cacheFile)
+        logger.info(f"Loaded {name} from cache {path}")
+        return result
+      except Exception as error:
+        logger.warning(f"Could not load {path} ({error}), recomputing {name}")
+
+    result = compute()
+
+    # Written to a temporary file first, so that interrupted or parallel runs never leave a partial file behind
+    os.makedirs(directory, exist_ok=True)
+    fileDescriptor, temporaryPath = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    try:
+      with os.fdopen(fileDescriptor, "wb") as cacheFile:
+        pickle.dump(result, cacheFile)
+      os.replace(temporaryPath, path)
+      logger.info(f"Stored {name} in cache {path}")
+    except Exception:
+      if os.path.exists(temporaryPath):
+        os.remove(temporaryPath)
+      raise
+    return result
 
   @staticmethod
-  def getNeighborIndexFromRealSpaceIndex(
-    realSpaceIndex: int,
-    nNeighbors: tuple[int, ...],
-    nSublatBasisMatrices: tuple[int, ...],
-  ) -> int | None:
-    # Check which neighbor type is that - onsite, nearest, next etc.
-    indexAcc = 0
-    for i in range(len(nNeighbors)):
-      if realSpaceIndex < indexAcc + nNeighbors[i] * nSublatBasisMatrices[i]:
-        indexNormalized = realSpaceIndex - indexAcc
-        neighborIndexInThisType = indexNormalized % nNeighbors[i]
-        nPreviousNeighbors = 0
-        if i > 0:
-          nPreviousNeighbors = int(math.fsum(nNeighbors[:i]))
-        neighborIndexTotal = neighborIndexInThisType + nPreviousNeighbors
-        return neighborIndexTotal
-      else:
-        indexAcc += nNeighbors[i] * nSublatBasisMatrices[i]
-    return None
+  def __getMatricesKey(matrices: list[sp.Matrix], simplify: bool = True) -> str:
+    """
+    Exact text representation of a list of matrices: shape and nonzero entries (sp.srepr).
+    With simplify, irrational entries are simplified first, so that equivalent forms of an entry give the same key.
+    Used for representation and basis matrices; matrices computed by this class (eigenvectors, pairing matrices) are
+    already in a deterministic form, and are far too large to be simplified entry by entry.
+    """
+    matrixKeys = []
+    for matrix in matrices:
+      entries = []
+      for (i, j), value in sorted(sp.Matrix(matrix).todok().items()):
+        if simplify and not value.is_Rational:
+          value = sp.simplify(value)
+        if value == 0:
+          continue
+        entries.append(f"{i},{j}:{sp.srepr(value)}")
+      matrixKeys.append(f"{tuple(matrix.shape)}[{';'.join(entries)}]")
+    return "|".join(matrixKeys)
 
   def __isRepresentationsListCoherentWithBasisMatrices(
     self,

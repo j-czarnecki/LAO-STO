@@ -22,11 +22,14 @@
 
 import copy
 import logging
+from collections.abc import Sequence
 from enum import Enum, auto
 from typing import NamedTuple
 
 import sympy as sp
 from sympy.physics.quantum import TensorProduct
+
+from Lattice.neighbours_generator import NeighboursGenerator, Shell
 
 try:
   from IPython.display import display
@@ -81,9 +84,13 @@ class SublatticeMode(Enum):
 
 
 class NeighborMode(Enum):
-  ONSITE = auto()
-  NEAREST = auto()
-  NEXT = auto()
+  """
+  Named coordination shells. The value of each member is the shell number used by getNeighborsBasis.
+  """
+
+  ONSITE = 0
+  NEAREST = 1
+  NEXT = 2
 
 
 class SublatticePairing(Enum):
@@ -97,9 +104,18 @@ sx: sp.Matrix = sp.Matrix([[0, 1], [1, 0]])
 sy: sp.Matrix = sp.Matrix([[0, -sp.I], [sp.I, 0]])
 sz: sp.Matrix = sp.Matrix([[1, 0], [0, -1]])
 
-nOnsiteNeighborsPerSite = 1
-nNearestNeighborsPerSite = 3
-nNextNeighborsPerSite = 6
+# Symbolic 2D operations acting on pairing vectors (x || [-1 1 0], y || [-1 -1 2]).
+# The C3 rotation is CLOCKWISE: permutation matrices are built such that P[i, j] = 1 <=> R_cw(C3) delta_j = delta_i,
+# which is equivalent to R_ccw(C3) delta_i = delta_j, the convention used by the hand-written NeighborMode matrices.
+c3RotationClockwise2D: sp.Matrix = sp.Matrix([
+  [sp.cos(-2 * sp.pi / 3), -sp.sin(-2 * sp.pi / 3)],
+  [sp.sin(-2 * sp.pi / 3), sp.cos(-2 * sp.pi / 3)],
+])
+sV1Reflection2D: sp.Matrix = sp.Matrix([
+  [-1, 0],
+  [0, 1],
+])
+inversion2D: sp.Matrix = -sp.eye(2)
 
 
 class BasisMatricesFactory:
@@ -117,6 +133,7 @@ class BasisMatricesFactory:
       exchangeRepresentation = sp.Matrix([[-1]])
       basisMatrices = [-sp.I * s0 * sy]
       basisLabels = ["\\sigma_0"]
+      BasisMatricesFactory.normalizeMatrixBasis(basisMatrices)
 
     elif mode == SpinMode.TRIPLET:
       c3Representation = sp.Matrix([
@@ -132,6 +149,7 @@ class BasisMatricesFactory:
       exchangeRepresentation = sp.eye(3)
       basisMatrices = [-sp.I * sx * sy, -sp.I * sy * sy, -sp.I * sz * sy]
       basisLabels = ["\\sigma_x", "\\sigma_y", "\\sigma_z"]
+      BasisMatricesFactory.normalizeMatrixBasis(basisMatrices)
 
     elif mode == SpinMode.BOTH:
       singlet = BasisMatricesFactory.getSpinBasis(SpinMode.SINGLET)
@@ -331,69 +349,66 @@ class BasisMatricesFactory:
     return Representations(c3Representation, sV1Representation, exchangeRepresentation, basisMatrices, basisLabels)
 
   @staticmethod
-  def getNeighborsBasis(mode: NeighborMode) -> Representations:
-    c3Representation: sp.Matrix
-    sV1Representation: sp.Matrix
-    exchangeRepresentation: sp.Matrix
-    basisMatrices: list[sp.Matrix]
-    basisLabels: list[str]
+  def getNeighborsBasis(mode: NeighborMode | int) -> Representations:
+    """
+    Generates representations of C3, sigma_v1 and particle exchange acting on the pairing vectors of a given shell.
 
-    if mode == NeighborMode.ONSITE:
-      c3Representation = sp.Matrix([[1]])
-      sV1Representation = sp.Matrix([[1]])
-      exchangeRepresentation = sp.Matrix([[1]])
-      basisMatrices = [sp.Matrix([[1]]) for _ in range(nOnsiteNeighborsPerSite)]
-      basisLabels = ["\\vec{\\delta}^{(0)}"]
-    elif mode == NeighborMode.NEAREST:
-      c3Representation = sp.Matrix([
-        [0, 1, 0],
-        [0, 0, 1],
-        [1, 0, 0],
-      ])
-      sV1Representation = sp.Matrix([
-        [1, 0, 0],
-        [0, 0, 1],
-        [0, 1, 0],
-      ])
-      # Assuming that exhange operation does not take place in nearest neighbors, but swaps the lattices.
-      # Therefore exchange of nearest neighbors will be taken into account in the sublattice part.
-      # This is an artificial distinction, as sublattices and neighbors should be treated together, as a single submodule
-      # accounting for the real space behavior.
-      exchangeRepresentation = sp.Matrix.eye(nNearestNeighborsPerSite)
-      basisMatrices = [sp.Matrix([[1]]) for _ in range(nNearestNeighborsPerSite)]
-      basisLabels = [f"\\vec{{\\delta}}^{ ({i + 1}) }" for i in range(nNearestNeighborsPerSite)]
-    elif mode == NeighborMode.NEXT:
-      c3Representation = sp.Matrix([
-        [0, 0, 1, 0, 0, 0],
-        [0, 0, 0, 1, 0, 0],
-        [0, 0, 0, 0, 1, 0],
-        [0, 0, 0, 0, 0, 1],
-        [1, 0, 0, 0, 0, 0],
-        [0, 1, 0, 0, 0, 0],
-      ])
-      sV1Representation = sp.Matrix([
-        [0, 0, 0, 1, 0, 0],
-        [0, 0, 1, 0, 0, 0],
-        [0, 1, 0, 0, 0, 0],
-        [1, 0, 0, 0, 0, 0],
-        [0, 0, 0, 0, 0, 1],
-        [0, 0, 0, 0, 1, 0],
-      ])
-      exchangeRepresentation = sp.Matrix([
-        [0, 0, 0, 1, 0, 0],
-        [0, 0, 0, 0, 1, 0],
-        [0, 0, 0, 0, 0, 1],
-        [1, 0, 0, 0, 0, 0],
-        [0, 1, 0, 0, 0, 0],
-        [0, 0, 1, 0, 0, 0],
-      ])
-      basisMatrices = [sp.Matrix([[1]]) for _ in range(nNextNeighborsPerSite)]
-      basisLabels = [f"\\vec{{\\delta}}^{ ({i + 1}) }_{{NNN}}" for i in range(nNextNeighborsPerSite)]
+    For an intralattice shell, particle exchange maps delta -> -delta.
+    For an interlattice shell, the vectors are the "forward" ones and particle exchange is identity,
+    as it is accounted for by the transposition of sublattices (Delta_{ab}(delta) <-> Delta_{ba}(-delta)).
 
+    Parameters:
+    mode: NeighborMode | int
+      Number of the coordination shell (0: onsite, 1: nearest, 2: next-nearest, ...)
+      or a NeighborMode, whose value is the shell number.
+    """
+    shellIndex = mode.value if isinstance(mode, NeighborMode) else mode
+    shell: Shell = NeighboursGenerator().getShell(shellIndex)
+    nVectors = len(shell.vectors)
+
+    logger.info(
+      f"Shell r={shell.index}: |r|^2 = {shell.radiusSquared}, {nVectors} pairing vectors, "
+      f"{'intralayer (intra-sublattice)' if shell.isIntralattice else 'interlayer (inter-sublattice)'} coupling."
+    )
+
+    c3Representation = BasisMatricesFactory.getPermutationRepresentation(shell.vectors, c3RotationClockwise2D)
+    sV1Representation = BasisMatricesFactory.getPermutationRepresentation(shell.vectors, sV1Reflection2D)
+    if shell.isIntralattice:
+      exchangeRepresentation = BasisMatricesFactory.getPermutationRepresentation(shell.vectors, inversion2D)
     else:
-      raise Exception(f"Unknown mode for neighbors basis: {mode}")
+      exchangeRepresentation = sp.eye(nVectors)
+
+    basisMatrices = [sp.Matrix([[1]]) for _ in range(nVectors)]
+    basisLabels = [f"\\vec{{\\delta}}^{{({i + 1})}}_{{r={shell.index}}}" for i in range(nVectors)]
 
     return Representations(c3Representation, sV1Representation, exchangeRepresentation, basisMatrices, basisLabels)
+
+  @staticmethod
+  def getPermutationRepresentation(vectors: tuple[sp.Matrix, ...] | list[sp.Matrix], operation: sp.Matrix) -> sp.Matrix:
+    """
+    Constructs a permutation matrix P representing a 2D operation R on a set of vectors, such that
+    P[i, j] = 1 <=> R delta_j = delta_i.
+
+    Parameters:
+    vectors: Sequence of 2D sympy vectors closed under the operation.
+    operation: 2x2 sympy matrix of the operation (for C3 the CLOCKWISE rotation, see c3RotationClockwise2D).
+
+    Returns:
+    permutationMatrix: sp.Matrix
+    """
+    nVectors = len(vectors)
+    permutationMatrix: sp.Matrix = sp.zeros(nVectors)
+    for j, vector in enumerate(vectors):
+      transformed = operation * vector
+      matches = [
+        i for i, candidate in enumerate(vectors) if (transformed - candidate).applyfunc(sp.simplify).is_zero_matrix
+      ]
+      if len(matches) != 1:
+        raise ValueError(
+          f"Transformed vector {list(transformed)} matches {len(matches)} vectors of the set, expected exactly one."
+        )
+      permutationMatrix[matches[0], j] = 1
+    return permutationMatrix
 
   @staticmethod
   def getTranspositionOperator(nDegreesOfFreedom: int) -> sp.Matrix:
@@ -479,71 +494,76 @@ class RealSpaceAssembler:
   @staticmethod
   def getRealSpaceBasis(
     sublatBasis: Representations,
-    onsiteBasis: Representations | None = None,
-    nearestBasis: Representations | None = None,
-    nextBasis: Representations | None = None,
+    shells: Sequence[NeighborMode | int],
   ) -> tuple[Representations, tuple[int, ...], tuple[int, ...]]:
-    # Split the exchange operator into intra- and inter-sublattice parts
+    """
+    Combines the sublattice degree of freedom with pairing vectors of the requested coordination shells.
+
+    Every shell is coupled to the intra-sublattice part of the sublattice basis (sublattice pairs with
+    (beta - alpha) mod 3 = 0) if it is an intralattice shell, or to the inter-sublattice part otherwise.
+    Shells are invariant subspaces of C3v and particle exchange, therefore the resulting representations
+    are block-diagonal, one block per shell, in the order given.
+
+    Parameters:
+    sublatBasis: Representations
+      Sublattice basis, see BasisMatricesFactory.getSublatticeBasis.
+    shells: Sequence[NeighborMode | int]
+      Coordination shells to include (0: onsite, 1: nearest, 2: next-nearest, ...).
+
+    Returns:
+    realSpaceBasis: Representations
+      Combined sublattice and pairing-vector representations.
+    nNeighbors: tuple[int, ...]
+      Number of pairing vectors of every included shell.
+    nSublatBasisMatrices: tuple[int, ...]
+      Number of sublattice basis matrices coupled to every included shell.
+    """
+    shellIndices = [shell.value if isinstance(shell, NeighborMode) else shell for shell in shells]
+    if len(shellIndices) == 0:
+      raise ValueError("At least one shell has to be requested.")
+    if len(set(shellIndices)) != len(shellIndices):
+      raise ValueError(f"Shells must not repeat, got {shellIndices}.")
+
     intraSublatBasis, interSublatBasis = RealSpaceAssembler.splitInterIntraBasis(sublatBasis)
 
     combinedBasisList: list[Representations] = []
     nNeighbors: list[int] = []
     nSublatBasisMatrices: list[int] = []
 
-    if onsiteBasis is not None:
-      onsiteCombinedBasis = Representations(
-        TensorProduct(intraSublatBasis.c3, onsiteBasis.c3),
-        TensorProduct(intraSublatBasis.sV1, onsiteBasis.sV1),
-        TensorProduct(intraSublatBasis.exchange, onsiteBasis.exchange),
-        RealSpaceAssembler.getNeighborExtendedBasisMatrixList(intraSublatBasis.basisMatrices, nOnsiteNeighborsPerSite),
-        RealSpaceAssembler.getNeighborExtendedBasisLabelsList(intraSublatBasis.basisLabels, onsiteBasis.basisLabels),
-      )
-      combinedBasisList.append(onsiteCombinedBasis)
-      nNeighbors.append(nOnsiteNeighborsPerSite)
-      nSublatBasisMatrices.append(len(intraSublatBasis.basisMatrices))
+    for shellIndex in shellIndices:
+      isIntralattice = NeighboursGenerator().getShell(shellIndex).isIntralattice
+      subBasis = intraSublatBasis if isIntralattice else interSublatBasis
+      if len(subBasis.basisMatrices) == 0:
+        logger.warning(
+          f"Shell r={shellIndex} is skipped: the sublattice basis has no "
+          f"{'intra' if isIntralattice else 'inter'}-sublattice basis matrices to couple it to."
+        )
+        continue
 
-    if nearestBasis is not None:
-      nearestCombinedBasis = Representations(
-        TensorProduct(interSublatBasis.c3, nearestBasis.c3),
-        TensorProduct(interSublatBasis.sV1, nearestBasis.sV1),
-        TensorProduct(interSublatBasis.exchange, nearestBasis.exchange),
-        RealSpaceAssembler.getNeighborExtendedBasisMatrixList(interSublatBasis.basisMatrices, nNearestNeighborsPerSite),
-        RealSpaceAssembler.getNeighborExtendedBasisLabelsList(interSublatBasis.basisLabels, nearestBasis.basisLabels),
-      )
-      combinedBasisList.append(nearestCombinedBasis)
-      nNeighbors.append(nNearestNeighborsPerSite)
-      nSublatBasisMatrices.append(len(interSublatBasis.basisMatrices))
+      neighborsBasis = BasisMatricesFactory.getNeighborsBasis(shellIndex)
+      nVectors = len(neighborsBasis.basisMatrices)
 
-    if nextBasis is not None:
-      nextCombinedBasis = Representations(
-        TensorProduct(intraSublatBasis.c3, nextBasis.c3),
-        TensorProduct(intraSublatBasis.sV1, nextBasis.sV1),
-        TensorProduct(intraSublatBasis.exchange, nextBasis.exchange),
-        RealSpaceAssembler.getNeighborExtendedBasisMatrixList(intraSublatBasis.basisMatrices, nNextNeighborsPerSite),
-        RealSpaceAssembler.getNeighborExtendedBasisLabelsList(intraSublatBasis.basisLabels, nextBasis.basisLabels),
+      combinedBasisList.append(
+        Representations(
+          TensorProduct(subBasis.c3, neighborsBasis.c3),
+          TensorProduct(subBasis.sV1, neighborsBasis.sV1),
+          TensorProduct(subBasis.exchange, neighborsBasis.exchange),
+          RealSpaceAssembler.getNeighborExtendedBasisMatrixList(subBasis.basisMatrices, nVectors),
+          RealSpaceAssembler.getNeighborExtendedBasisLabelsList(subBasis.basisLabels, neighborsBasis.basisLabels),
+        )
       )
-      combinedBasisList.append(nextCombinedBasis)
-      nNeighbors.append(nNextNeighborsPerSite)
-      nSublatBasisMatrices.append(len(intraSublatBasis.basisMatrices))
+      nNeighbors.append(nVectors)
+      nSublatBasisMatrices.append(len(subBasis.basisMatrices))
 
-    c3Representations: list[sp.Matrix] = []
-    sV1Representations: list[sp.Matrix] = []
-    exchangeRepresentations: list[sp.Matrix] = []
-    basisMatricesRealSpace: list[sp.Matrix] = []
-    basisLabelsRealSpace: list[str] = []
-    for basis in combinedBasisList:
-      c3Representations.append(basis.c3)
-      sV1Representations.append(basis.sV1)
-      exchangeRepresentations.append(basis.exchange)
-      basisMatricesRealSpace += basis.basisMatrices
-      basisLabelsRealSpace += basis.basisLabels
+    if len(combinedBasisList) == 0:
+      raise ValueError(f"None of the requested shells {shellIndices} couples to the given sublattice basis.")
 
     realSpaceBasis = Representations(
-      sp.Matrix.diag(*c3Representations),
-      sp.Matrix.diag(*sV1Representations),
-      sp.Matrix.diag(*exchangeRepresentations),
-      basisMatricesRealSpace,
-      basisLabelsRealSpace,
+      sp.Matrix.diag(*[basis.c3 for basis in combinedBasisList]),
+      sp.Matrix.diag(*[basis.sV1 for basis in combinedBasisList]),
+      sp.Matrix.diag(*[basis.exchange for basis in combinedBasisList]),
+      [matrix for basis in combinedBasisList for matrix in basis.basisMatrices],
+      [label for basis in combinedBasisList for label in basis.basisLabels],
     )
 
     return realSpaceBasis, tuple(nNeighbors), tuple(nSublatBasisMatrices)
@@ -589,6 +609,7 @@ class RealSpaceAssembler:
         interBasis.exchange.col_del(updatedIdx)
 
         interBasis.basisMatrices.pop(updatedIdx)
+        interBasis.basisLabels.pop(updatedIdx)
         nRemovedInter += 1
       elif qualifier == SublatticePairing.INTER:
         updatedIdx = i - nRemovedIntra
@@ -603,6 +624,7 @@ class RealSpaceAssembler:
         intraBasis.exchange.col_del(updatedIdx)
 
         intraBasis.basisMatrices.pop(updatedIdx)
+        intraBasis.basisLabels.pop(updatedIdx)
         nRemovedIntra += 1
       else:
         raise Exception(f"Unknown lattice qualifier: {qualifier}")
@@ -613,8 +635,9 @@ class RealSpaceAssembler:
   def getInterIntraQualifier(basisMatrix: sp.Matrix) -> SublatticePairing:
     """
     Returns a qualifier whether this basis matrix is intra-sublattice or inter-sublattice.
-    Needed for proper classification of real space pairing.
-    ASSUMPTION: basis function cannot be intra- and inter-sublattice at the same time.
+    Sublattices alpha and beta are geometrically equivalent (same pairing vectors) if (beta - alpha) mod 3 = 0,
+    consistently with COMPUTE_SC in hamiltonians.f90. Hence e.g. for more than three sublattices,
+    pairing between sublattices 1 and 4 is intra-sublattice.
 
     Parameters:
     basisMatrix: sp.Matrix
@@ -623,10 +646,22 @@ class RealSpaceAssembler:
     Returns:
     sublatticePairing: SublatticePairing
       Either INTRA or INTER qualifier.
-    """
 
-    matrixDim = sp.shape(basisMatrix)[0]
-    for i in range(matrixDim):
-      if not sp.Eq(basisMatrix[i, i], 0):
-        return SublatticePairing.INTRA
-    return SublatticePairing.INTER
+    Raises:
+    ValueError if the matrix mixes intra- and inter-sublattice elements (e.g. SYMMETRIC_SIMPLIFIED
+    sublattice basis with more than three sublattices) or is zero.
+    """
+    nRows, nCols = sp.shape(basisMatrix)
+    qualifiers = {
+      SublatticePairing.INTRA if (j - i) % 3 == 0 else SublatticePairing.INTER
+      for i in range(nRows)
+      for j in range(nCols)
+      if not sp.Eq(basisMatrix[i, j], 0)
+    }
+    if len(qualifiers) != 1:
+      raise ValueError(
+        "Sublattice basis matrix has to be either purely intra-sublattice ((beta - alpha) mod 3 = 0) "
+        f"or purely inter-sublattice, but contains elements of {sorted(q.name for q in qualifiers) or 'none'}:\n"
+        f"{basisMatrix}"
+      )
+    return qualifiers.pop()

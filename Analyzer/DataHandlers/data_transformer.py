@@ -26,8 +26,10 @@ import logging
 import numpy as np
 import pandas as pd
 import sympy as sp
-from sympy.printing import latex
 from tqdm import tqdm
+
+from GroupTheory.basis_matrices import NeighborMode
+from Lattice.neighbours_generator import NeighboursGenerator, Shell
 
 try:
   from IPython.display import display
@@ -46,79 +48,67 @@ class DataTransformer:
   def transformRawGammaDataframeToSymmetryResolved(
     gammasDf: pd.DataFrame,
     xKeywords: tuple[str, ...],
-    pairingMatricesIrDict: dict[str, list[sp.Matrix]],
-    neighborMode: str,
-    getBasisMatricesDecomposition: bool = False,
-    symResolver=None,  #: SymmetryResolver | None = None, TODO: fix circular dependency here
+    pairingMatricesIrDict: dict[str, list[list[sp.Matrix]]],
+    shell: NeighborMode | int,
+    nSpins: int = 2,
+    nOrbitals: int = 3,
+    nSublats: int = 3,
   ) -> pd.DataFrame:
+    """
+    Projects pairing amplitudes of a single coordination shell onto symmetry-resolved pairing matrices.
+    The basis-matrix decomposition of the pairing matrices does not depend on the amplitudes, it is computed once by
+    SymmetryResolver.getPairingMatricesDecomposition and can be merged on the 'symmetry' column.
 
-    if getBasisMatricesDecomposition and symResolver is None:
-      raise Exception("SymmetryResolver object has to be provided if basis matrices decomposition is to be performed")
+    Parameters:
+    gammasDf: pd.DataFrame
+      Raw gamma data (columns band, i_band, j_band, neighbor, gammaRe, gammaIm and xKeywords).
+    xKeywords: tuple[str, ...]
+      Parameters, for every combination of which the projection is computed.
+    pairingMatricesIrDict: dict[str, list[list[sp.Matrix]]]
+      For every irrep, a list of pairing matrices, each given as a list of matrices per pairing vector of the shell.
+      Has to be built for the same single shell, see RealSpaceAssembler.getRealSpaceBasis.
+    shell: NeighborMode | int
+      Number of the coordination shell (0: onsite, 1: nearest, 2: next-nearest, ...).
+    nSpins, nOrbitals, nSublats: int
+      Dimensions of the spin, orbital and sublattice degrees of freedom of the gamma matrices.
+    """
+
+    shellInfo: Shell = NeighboursGenerator().getShell(DataTransformer.__getShellIndex(shell))
 
     symmetryGammas: list[dict] = []
 
     for paramValues, group in tqdm(gammasDf.groupby([*xKeywords])):
-      # logger.info(paramValues)
-      # logger.info(group)
-
-      # Symmetry resolving section
-      # TODO: this function should be split into smaller components
-      gammaMatrices: list[sp.Matrix] = DataTransformer.transformGammaDataframeToSympyMatrices(
+      gammaMatrices: list[sp.Matrix] = DataTransformer.__getShellGammaMatrices(
         group,
-        nSpins=2,
-        nOrbitals=3,
-        nSublats=3,
-        nNeighborsPerSite=10,
+        shellInfo,
+        nSpins=nSpins,
+        nOrbitals=nOrbitals,
+        nSublats=nSublats,
       )
-      onsiteGammaMatrices = [gammaMatrices[0]]
-      nearestGammaMatrices = gammaMatrices[1:4]
-      nextGammaMatrices = gammaMatrices[4:]
 
-      for nIr, irrep in enumerate(pairingMatricesIrDict):
-        pairingMatrices = pairingMatricesIrDict[irrep]
+      for irrep, pairingMatrices in pairingMatricesIrDict.items():
         for i, deltaList in enumerate(pairingMatrices):
-          projectionAccumulated = 0.0 + 0.0j
+          if len(deltaList) != len(gammaMatrices):
+            raise ValueError(
+              f"Pairing matrices of {irrep} contain {len(deltaList)} pairing vectors, but shell r={shellInfo.index} "
+              f"has {len(gammaMatrices)}. pairingMatricesIrDict has to be built for the same single shell."
+            )
 
-          # Sum over neighbors
-          # TODO: rethink this approach
-          for j, delta in enumerate(deltaList):
-            if neighborMode == "onsite":
-              result = (delta.H * onsiteGammaMatrices[j]).trace()  # Frobenius inner product
-            elif neighborMode == "nearest":
-              result = (delta.H * nearestGammaMatrices[j]).trace()  # Frobenius inner product
-            elif neighborMode == "next":
-              result = (delta.H * nextGammaMatrices[j]).trace()  # Frobenius inner product
+          # Frobenius inner product summed over pairing vectors of the shell
+          projectionAccumulated = sp.S(0)
+          for delta, gammaMatrix in zip(deltaList, gammaMatrices):
+            projectionAccumulated += (delta.H * gammaMatrix).trace()
 
-            projectionAccumulated += result
-
-          projectionRe, projectionIm = projectionAccumulated.as_real_imag()
+          projectionRe, projectionIm = sp.expand(projectionAccumulated).as_real_imag()
 
           newRowDict = {}
           for nParam, xKeyword in enumerate(xKeywords):
             newRowDict[xKeyword] = paramValues[nParam]
-          symmetryName: str = f"{irrep}^{ ({i}) }"
-          newRowDict["symmetry"] = symmetryName
+          newRowDict["shell"] = shellInfo.index
+          newRowDict["symmetry"] = DataTransformer.getSymmetryName(irrep, i)
           # TODO: normalize the projection value by the number of neighbors.
           newRowDict["gammaRe"] = float(projectionRe)
           newRowDict["gammaIm"] = float(projectionIm)
-
-          if getBasisMatricesDecomposition:
-            # Check decomposition into basis matrices and the coefficients
-            componentsLabel: str = ""
-            for delta in deltaList:
-              nonzeroContributions, nonzeroContributionsValues, nonzeroContributionsLabels = (
-                symResolver.getEigenvectorBasisComponents(delta)
-              )
-
-              for nLabel, labels in enumerate(nonzeroContributionsLabels):
-                if not sp.Eq(nonzeroContributionsValues[nLabel], 1):
-                  if nLabel != 0 and nonzeroContributionsValues[nLabel].evalf() > 0:
-                    componentsLabel += "+ "
-                  componentsLabel += f"{latex(nonzeroContributionsValues[nLabel])}"
-
-                for degreeOfFreedomLabel in labels:
-                  componentsLabel += f"{degreeOfFreedomLabel} "
-            newRowDict["basisMatricesLabel"] = rf"${componentsLabel}$"
 
           symmetryGammas.append(newRowDict)
 
@@ -126,51 +116,90 @@ class DataTransformer:
     return symmetryGammasDf
 
   @staticmethod
+  def getSymmetryName(irrep: str, index: int) -> str:
+    """Name of the index-th pairing matrix of an irrep, e.g. A_1^{(0)}."""
+    return f"{irrep}^{{({index})}}"
+
+  @staticmethod
   def transformGammaDataframeToSympyMatrices(
     gammaDf: pd.DataFrame,
+    shell: NeighborMode | int,
     nSpins: int,
     nOrbitals: int,
     nSublats: int,
-    nNeighborsPerSite: int,
   ) -> list[sp.Matrix]:
+    """
+    Builds pairing matrices of a single coordination shell from raw gamma data.
+
+    Parameters:
+    gammaDf: pd.DataFrame
+      Raw gamma data of a single simulation (columns band, i_band, j_band, neighbor, gammaRe, gammaIm).
+    shell: NeighborMode | int
+      Number of the coordination shell (0: onsite, 1: nearest, 2: next-nearest, ...).
+
+    Returns:
+    gammaMatrices: list[sp.Matrix]
+      One matrix per pairing vector of the shell, ordered as the vectors of Lattice.neighbours_generator.Shell,
+      i.e. as the neighbour basis of BasisMatricesFactory.getNeighborsBasis.
+    """
+    shellInfo: Shell = NeighboursGenerator().getShell(DataTransformer.__getShellIndex(shell))
+    return DataTransformer.__getShellGammaMatrices(gammaDf, shellInfo, nSpins, nOrbitals, nSublats)
+
+  @staticmethod
+  def __getShellGammaMatrices(
+    gammaDf: pd.DataFrame,
+    shell: Shell,
+    nSpins: int,
+    nOrbitals: int,
+    nSublats: int,
+  ) -> list[sp.Matrix]:
+    """
+    Matrix element (i, j) of the k-th returned matrix is read from the neighbour index
+    shell.fortranIndices[c][k], where c = (sublattice_j - sublattice_i) mod 3, consistently with COMPUTE_SC.
+    Elements whose sublattice class does not belong to the shell are zero.
+    """
     totalDim = nSpins * nSublats * nOrbitals
 
-    pairingMatrixList = [sp.zeros(totalDim, totalDim) for _ in range(nNeighborsPerSite)]
+    maxNeighborRequired = max(max(indices) for indices in shell.fortranIndices.values())
+    maxNeighborAvailable = int(gammaDf["neighbor"].max())
+    if maxNeighborAvailable < maxNeighborRequired:
+      raise ValueError(
+        f"Shell r={shell.index} requires neighbour indices up to {maxNeighborRequired}, but the data contains only "
+        f"up to {maxNeighborAvailable}. Was the simulation compiled with LONG_RANGE_PAIRING?"
+      )
 
-    for nSubband in gammaDf["band"].unique():
-      for i in gammaDf["i_band"].unique():
-        for j in gammaDf["j_band"].unique():
-          _, iSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(i, nSpins, nOrbitals, nSublats)
-          _, jSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(j, nSpins, nOrbitals, nSublats)
+    # TODO: build the gamma matrices per subband. At the moment np.add.at sums the contributions of all subbands
+    #  (the "band" column of gammaDf) into one matrix per neighbour, so the symmetry projections are computed
+    #  for the subband-summed gap only. A per-subband result requires grouping by "band" (or an extra array axis)
+    #  and propagating the subband index to transformRawGammaDataframeToSymmetryResolved.
+    gammaArray = np.zeros((maxNeighborAvailable + 1, totalDim, totalDim), dtype=np.complex128)
+    np.add.at(
+      gammaArray,
+      (
+        gammaDf["neighbor"].to_numpy(dtype=np.int64),
+        gammaDf["i_band"].to_numpy(dtype=np.int64) - 1,
+        gammaDf["j_band"].to_numpy(dtype=np.int64) - 1,
+      ),
+      gammaDf["gammaRe"].to_numpy() + 1j * gammaDf["gammaIm"].to_numpy(),
+    )
 
-          currentMatrixElementDataframe = gammaDf.loc[
-            (gammaDf["band"] == nSubband) & (gammaDf["i_band"] == i) & (gammaDf["j_band"] == j)
-          ]
-          neighborsRe = np.asarray(currentMatrixElementDataframe["gammaRe"])
-          neighborsIm = np.asarray(currentMatrixElementDataframe["gammaIm"])
-          neighborsCmplx = neighborsRe + 1j * neighborsIm
+    gammaMatrices = [sp.zeros(totalDim, totalDim) for _ in range(len(shell.vectors))]
+    for i in range(1, totalDim + 1):
+      _, iSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(i, nSpins, nOrbitals, nSublats)
+      for j in range(1, totalDim + 1):
+        _, jSublatIndex, _ = DataTransformer.getDegreesOfFreedomFromIndex(j, nSpins, nOrbitals, nSublats)
 
-          isIntralat = iSublatIndex == jSublatIndex
-          isForwardInterlat = iSublatIndex < jSublatIndex
-          isBackwardInterlat = iSublatIndex > jSublatIndex
+        neighborIndices = shell.fortranIndices.get((jSublatIndex - iSublatIndex) % 3)
+        if neighborIndices is None:
+          continue
+        for k, neighbor in enumerate(neighborIndices):
+          gammaMatrices[k][i - 1, j - 1] = complex(gammaArray[neighbor, i - 1, j - 1])
 
-          if isIntralat:
-            neighborsToIterate = (0, 7, 8, 9, 10, 11, 12)
-            neighborsIndexMapping = (0, 4, 5, 6, 7, 8, 9)
-          elif isForwardInterlat:
-            neighborsToIterate = (1, 2, 3)
-            neighborsIndexMapping = neighborsToIterate
-          elif isBackwardInterlat:
-            neighborsToIterate = (4, 5, 6)
-            neighborsIndexMapping = (1, 2, 3)
-          else:
-            raise Exception("Sublattice index error")
+    return gammaMatrices
 
-          for n, neighRead in enumerate(neighborsToIterate):
-            hopping = neighborsCmplx[neighRead]
-            pairingMatrixList[neighborsIndexMapping[n]][i - 1, j - 1] += hopping
-
-    return pairingMatrixList
+  @staticmethod
+  def __getShellIndex(shell: NeighborMode | int) -> int:
+    return shell.value if isinstance(shell, NeighborMode) else shell
 
   @staticmethod
   def getDegreesOfFreedomFromIndex(index: int, nSpins: int, nOrbitals: int, nSublats: int) -> tuple[int, int, int]:

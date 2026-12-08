@@ -64,7 +64,7 @@ class DataReader:
       "band": np.int8,
       "i_band": np.int8,
       "j_band": np.int8,
-      "neighbor": np.int8,
+      "neighbor": np.int16,
       "gammaRe": np.float64,
       "gammaIm": np.float64,
     }
@@ -99,7 +99,7 @@ class DataReader:
       "ky",
       "Gamma_Re",
       "Gamma_Im",
-      *[f"Delta_{i}" for i in range(1, self.nAllNeighbours + 1)],
+      *[f"Delta_Re_{i // 2}" if i % 2 == 0 else f"Delta_Im_{i // 2}" for i in range(2 * (self.nAllNeighbours + 1))],
     ]
 
   """ ---------------------------------------------------------------------------------- """
@@ -189,8 +189,7 @@ class DataReader:
       filePathGammaConverged = os.path.join(path, "OutputData", "Gamma_SC_final.dat")
       filePathGammaIter = os.path.join(path, "OutputData", "Gamma_SC_iter.dat")
     else:
-      # filePathGammaConverged = os.path.join(path, "OutputData", "Gamma_real_space_transformed.dat")
-      filePathGammaConverged = os.path.join(path, "OutputData", "Delta_real_space_transformed.dat")
+      filePathGammaConverged = os.path.join(path, "OutputData", "Gamma_real_space_transformed.dat")
 
     gammaDf = pd.DataFrame()
     # print(nml['physical_params'][xKeyword])
