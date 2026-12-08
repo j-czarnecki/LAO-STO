@@ -24,6 +24,7 @@
 import os
 import subprocess
 import sys
+from enum import Enum, auto
 
 if os.path.exists("/net/home/pwojcik/.local/lib/python2.7/site-packages"):
   sys.path.insert(0, "/net/home/pwojcik/.local/lib/python2.7/site-packages")
@@ -39,6 +40,11 @@ from Runner.runner_config import RunnerConfig
 SCRATCH_PATH = os.getenv("SCRATCH")
 HOME_PATH = os.getenv("HOME")
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+class ProgramBinary(Enum):
+  LAO_STO = auto()
+  POST_LAO_STO = auto()
 
 
 class Runner(RunnerConfig):
@@ -62,19 +68,9 @@ class Runner(RunnerConfig):
     runnerCwd = os.getcwd()
     os.chdir(newRunPath)
 
-    # Getting namelist with parameters
-    nml = self.__getMaterialNml(material)
+    self.createInputNml(material, paramValuePairs)
 
-    for pair in paramValuePairs:
-      nml[pair[0]][pair[1]] = pair[2]  # editing all key-value pairs
-
-    with open("input.nml", "w") as nmlFile:
-      f90nml.write(nml, nmlFile, sort=False)
-    # setting up slurm script
-    with open("job.sh", "w") as jobFile:
-      print(self.jobHeader[machine], file=jobFile)
-      print("cd " + newRunPath, file=jobFile)
-      print(os.path.join(str(REPO_ROOT), "bin", "LAO_STO.x"), file=jobFile)
+    self.createSbatchInput(newRunPath, ProgramBinary.LAO_STO, machine)
 
     # queue slurm job
     simulate = subprocess.run(["sbatch", "job.sh"])
@@ -84,7 +80,28 @@ class Runner(RunnerConfig):
   def runSlurmPostprocessing(self, runDir, paramValuePairs, machine: str = "default"):
     runnerCwd = os.getcwd()
     os.chdir(runDir)
+    # setting up slurm script
+    os.chdir(runDir)
 
+    self.createPostInputNml(paramValuePairs)
+
+    self.createSbatchInput(runDir, ProgramBinary.POST_LAO_STO, machine)
+
+    # queue slurm job
+    simulate = subprocess.run(["sbatch", "job.sh"])
+    os.chdir(runnerCwd)
+
+  def createInputNml(self, material: str, paramValuePairs: list[tuple[str, str, float | list[float] | str | bool]]):
+    # Getting namelist with parameters
+    nml = self.__getMaterialNml(material)
+
+    for pair in paramValuePairs:
+      nml[pair[0]][pair[1]] = pair[2]  # editing all key-value pairs
+
+    with open("input.nml", "w") as nmlFile:
+      f90nml.write(nml, nmlFile, sort=False)
+
+  def createPostInputNml(self, paramValuePairs: list[tuple[str, str, float | list[float] | str | bool]]):
     nml = self.getPostprocessingDefaultNml()
 
     for pair in paramValuePairs:
@@ -93,20 +110,20 @@ class Runner(RunnerConfig):
     with open("postprocessing_input.nml", "w") as nmlFile:
       f90nml.write(nml, nmlFile, sort=False)
 
-    # setting up slurm script
-    os.chdir(runDir)
+  def createSbatchInput(self, runDir: str, binary: ProgramBinary, machine: str = "default"):
     with open("job.sh", "w") as jobFile:
       print(self.jobHeader[machine], file=jobFile)
 
       print("cd " + runDir, file=jobFile)
-      print(
-        os.path.join(str(REPO_ROOT), "bin", "POST_LAO_STO.x"),
-        file=jobFile,
-      )
-
-    # queue slurm job
-    simulate = subprocess.run(["sbatch", "job.sh"])
-    os.chdir(runnerCwd)
+      if binary == ProgramBinary.POST_LAO_STO:
+        print(
+          os.path.join(str(REPO_ROOT), "bin", "POST_LAO_STO.x"),
+          file=jobFile,
+        )
+      elif binary == ProgramBinary.LAO_STO:
+        print(os.path.join(str(REPO_ROOT), "bin", "LAO_STO.x"), file=jobFile)
+      else:
+        raise Exception("Unsupported binary type")
 
   def runSlurmDosFitter(self, fitConfig: dict, paramValuePairs: list, material: str, machine: str = "default"):
     print(fitConfig)
