@@ -441,21 +441,36 @@ class DispersionPlotter:
     gs = gridspec.GridSpec(1, 1, figure=fig, left=0.25, right=0.65, top=1, bottom=0.15)
     ax = fig.add_subplot(gs[0, 0])
     self.plotFirstBrillouinZoneBoundary()
-    norm = PowerNorm(gamma=1.5, vmin=0, vmax=scGapDf["gap"].max() * 1e3)
-    scat = ax.scatter(
-      scGapDf["kx"],
-      scGapDf["ky"],
-      c=scGapDf["gap"] * 1e3,
-      s=0.5,
-      cmap="cool",
-      norm=norm,
-    )
-    print("Minimal value of gap is ", scGapDf["gap"].min())
+    norm = PowerNorm(gamma=1.5, vmin=scGapDf["gap"].min() * 1e3, vmax=scGapDf["gap"].max() * 1e3)
+
+    def sortByPhase(group):
+      # Sort values with repect to the center of Fermi surface to be able to connect with lines
+      xCenter, yCenter = group["kx"].mean(), group["ky"].mean()
+      phase = np.arctan2(group["ky"] - yCenter, group["kx"] - xCenter)
+
+      group["k_phase"] = phase
+      group.sort_values(by="k_phase", inplace=True, ignore_index=True)
+      return pd.concat([group, group.iloc[[0]]], ignore_index=True)
+
+    scGapDf = scGapDf.groupby("state", group_keys=False).apply(sortByPhase)
+    groups = scGapDf.groupby("state")
+
+    for _, group in groups:
+      kx = group["kx"].values
+      ky = group["ky"].values
+      gap = group["gap"].values * 1e3
+      points = np.array([kx, ky]).T.reshape(-1, 1, 2)
+      segments = np.concatenate([points[:-1], points[1:]], axis=1)
+      segmentColors = 0.5 * (gap[:-1] + gap[1:])
+
+      lc = LineCollection(segments=segments, linewidths=1, cmap="cool", norm=norm)
+      lc.set_array(segmentColors)
+      ax.add_collection(lc)
 
     cax = fig.add_axes([0.67, 0.3, 0.05, 0.55])  # [left, bottom, width 5% of figure width, height 75% of figure height]
     cbar = fig.colorbar(mpl.cm.ScalarMappable(norm=norm, cmap="cool"), cax=cax, orientation="vertical")
     cbar.set_label(r"$\tilde{\Delta}$ ($\mu$eV)")
-    cbar.set_ticks(ticker.MultipleLocator(150))
+    cbar.set_ticks(ticker.LinearLocator(4))
 
     ax.set_xlim(-2.5, 2.5)
     ax.set_ylim(-2.5, 2.5)
@@ -550,165 +565,115 @@ class DispersionPlotter:
 
   def plotGammaKMap(
     self,
-    inputPath: str,
+    gammaKDf: pd.DataFrame,
+    dispersionDf: pd.DataFrame | None = None,
     postfix: str = "",
-    plotFermiCrossection: bool = False,
     eFermi: float = 0.0,
     dE: float = 0.0,
-    nBands: int = 1,
-    nSubbands: int = 0,
+    show: bool = False,
   ):
-    rowNames = [r"Re($\Gamma$) (meV)", r"Im($\Gamma$) (meV)", r"$|\Gamma|$ (meV)", r"$\arg(\Gamma)$ ($\pi$)"]
+    fig, axes = plt.subplots(2, 2, figsize=(12, 10), sharex=True, sharey=True, constrained_layout=False)
+    for ax in axes.flatten():
+      ax.set_xlim(-2.5, 2.5)
+      ax.set_ylim(-2.5, 2.5)
 
-    cmapPhase = self.__shiftCmap(cc.cm.cyclic_tritanopic_cwrk_40_100_c20, -0.75)
+    # Y-axis labels only on leftmost column
+    axes[0, 0].set_ylabel(r"$k_y~(\tilde{a}^{-1})$")
+    axes[1, 0].set_ylabel(r"$k_y~(\tilde{a}^{-1})$")
+
+    # X-axis labels only on bottom row
+    axes[1, 0].set_xlabel(r"$k_x~(\tilde{a}^{-1})$")
+    axes[1, 1].set_xlabel(r"$k_x~(\tilde{a}^{-1})$")
+    axes[1, 0].set_xticks([-2, 0, 2])
+    axes[1, 1].set_xticks([-2, 0, 2])
+
+    dispersionGroupsDf = None
+    if dispersionDf is not None:
+      filteredDispersion = dispersionDf[np.abs(dispersionDf["E"] - eFermi) < dE]
+      dispersionGroupsDf = filteredDispersion.groupby("N")
+
+    kxGrid, kyGrid = np.meshgrid(np.unique(gammaKDf.iloc[:, 0]), np.unique(gammaKDf.iloc[:, 1]))
+    kPoints = np.array([gammaKDf.iloc[:, 0], gammaKDf.iloc[:, 1]]).T
+
+    gammaKDf["Gamma_Abs"] = np.sqrt(gammaKDf["Gamma_Re"] ** 2 + gammaKDf["Gamma_Im"] ** 2)
+    gammaKDf["Gamma_Phase"] = np.arctan2(gammaKDf["Gamma_Im"], gammaKDf["Gamma_Re"]) / np.pi
+
+    plotKeysGrid = [
+      ["Gamma_Re", "Gamma_Im"],
+      ["Gamma_Abs", "Gamma_Phase"],
+    ]
+
+    cmapPhase = self.shiftCmap(cc.cm.cyclic_tritanopic_cwrk_40_100_c20, -0.75)
     cmapModule = "Greys"
     cmapReIm = "RdBu_r"
 
-    reader = DataReader("./", "RUN_.*", 2, nSubbands, nBands, 24)
+    colormapsGrid = [
+      [cmapReIm, cmapReIm],
+      [cmapModule, cmapPhase],
+    ]
 
-    for band in range(1, nSubbands + 1):
-      for iBand in range(1, nBands + 1):
-        for jBand in range(1, nBands + 1):
-          fig, axes = plt.subplots(2, 2, figsize=(12, 10), sharex=True, sharey=True, constrained_layout=False)
-          for ax in axes.flatten():
-            ax.set_xlim(-2.5, 2.5)
-            ax.set_ylim(-2.5, 2.5)
+    cbarNamesGrid = [
+      [r"Re($\Gamma$) (meV)", r"Im($\Gamma$) (meV)"],
+      [r"$|\Gamma|$ (meV)", r"$\arg(\Gamma)$ ($\pi$)"],
+    ]
 
-          # Y-axis labels only on leftmost column
-          axes[0, 0].set_ylabel(r"$k_y~(\tilde{a}^{-1})$")
-          axes[1, 0].set_ylabel(r"$k_y~(\tilde{a}^{-1})$")
+    for row in range(2):
+      for col in range(2):
+        ax = axes[row, col]
 
-          # X-axis labels only on bottom row
-          axes[1, 0].set_xlabel(r"$k_x~(\tilde{a}^{-1})$")
-          axes[1, 1].set_xlabel(r"$k_x~(\tilde{a}^{-1})$")
-          axes[1, 0].set_xticks([-2, 0, 2])
-          axes[1, 1].set_xticks([-2, 0, 2])
+        plotKey = plotKeysGrid[row][col]
+        colormap = colormapsGrid[row][col]
+        colorbarName = cbarNamesGrid[row][col]
 
-          gammaKDf = reader.LoadGammaMap(
-            os.path.join(
-              inputPath,
-              "OutputData",
-              f"GammaK_i{iBand}_j{jBand}_band{band}.dat",
-            )
-          )
+        grid = griddata(
+          kPoints,
+          gammaKDf[plotKey],
+          (kxGrid, kyGrid),
+          method="linear",
+          fill_value=0,
+        )
+        vMax = np.max(np.abs(gammaKDf[plotKey]))
 
-          dispersionGroupsDf = None
-          if plotFermiCrossection:
-            dispersionDf = reader.LoadDispersion(
-              os.path.join(
-                inputPath,
-                "OutputData",
-                "Energies.dat",
-              )
-            )
-            filteredDispersion = dispersionDf[np.abs(dispersionDf["E"] - eFermi) < dE]
-            dispersionGroupsDf = filteredDispersion.groupby("N")
+        # Set PowerNorm and min value = 0 only for magnitude plots
+        if not (row == 1 and col == 0):
+          colormesh = ax.pcolormesh(kxGrid, kyGrid, grid, cmap=colormap, vmin=-vMax, vmax=vMax)
+        else:
+          colormesh = ax.pcolormesh(kxGrid, kyGrid, grid, cmap=colormap, norm=PowerNorm(gamma=1.5, vmin=0, vmax=vMax))
 
-          kxGrid, kyGrid = np.meshgrid(np.unique(gammaKDf.iloc[:, 0]), np.unique(gammaKDf.iloc[:, 1]))
-          kPoints = np.array([gammaKDf.iloc[:, 0], gammaKDf.iloc[:, 1]]).T
+        ax.set_aspect("equal")
+        self.plotFirstBrillouinZoneBoundary(ax)
 
-          columnRe = 2
-          columnIm = 3
+        if dispersionDf is not None:
+          for _, group in dispersionGroupsDf:
+            colors = group[["P_yz", "P_zx", "P_xy"]].values
+            ax.scatter(group["kx"], group["ky"], marker="o", s=0.6, c=colors)
 
-          # Real part (top-left)
-          ax = axes[0, 0]
-          gridRe = griddata(
-            kPoints,
-            gammaKDf.iloc[:, columnRe],
-            (kxGrid, kyGrid),
-            method="linear",
-            fill_value=0,
-          )
-          vmax_re = np.max(np.abs(gridRe))
-          colormesh = ax.pcolormesh(kxGrid, kyGrid, gridRe, cmap=cmapReIm, vmin=-vmax_re, vmax=vmax_re)
-          ax.set_aspect("equal")
-          self.plotFirstBrillouinZoneBoundary(ax)
-
-          if plotFermiCrossection and dispersionGroupsDf is not None:
-            for _, group in dispersionGroupsDf:
-              colors = group[["P_yz", "P_zx", "P_xy"]].values
-              ax.scatter(group["kx"], group["ky"], marker="o", s=0.6, c=colors)
-
-          cbar = fig.colorbar(colormesh, ax=ax, location="right", shrink=0.7)
-          cbar.set_label(rowNames[0])
-
-          # Imaginary part (top-right)
-          ax = axes[0, 1]
-          gridIm = griddata(
-            kPoints,
-            gammaKDf.iloc[:, columnIm],
-            (kxGrid, kyGrid),
-            method="linear",
-            fill_value=0,
-          )
-          vmax_im = np.max(np.abs(gridIm))
-          colormesh = ax.pcolormesh(kxGrid, kyGrid, gridIm, cmap=cmapReIm, vmin=-vmax_im, vmax=vmax_im)
-          ax.set_aspect("equal")
-          self.plotFirstBrillouinZoneBoundary(ax)
-
-          if plotFermiCrossection and dispersionGroupsDf is not None:
-            for _, group in dispersionGroupsDf:
-              colors = group[["P_yz", "P_zx", "P_xy"]].values
-              ax.scatter(group["kx"], group["ky"], marker="o", s=0.6, c=colors)
-
-          cbar = fig.colorbar(colormesh, ax=ax, location="right", shrink=0.7)
-          cbar.set_label(rowNames[1])
-
-          # Magnitude (bottom-left)
-          ax = axes[1, 0]
-          gridMag = griddata(
-            kPoints,
-            np.float64(np.sqrt(gammaKDf.iloc[:, columnRe] ** 2 + gammaKDf.iloc[:, columnIm] ** 2)),
-            (kxGrid, kyGrid),
-            method="linear",
-            fill_value=0,
-          )
-          vmax_mag = gridMag.max()
-          colormesh = ax.pcolormesh(
-            kxGrid, kyGrid, gridMag, cmap=cmapModule, norm=PowerNorm(gamma=1.5, vmin=0, vmax=vmax_mag)
-          )
-          ax.set_aspect("equal")
-          self.plotFirstBrillouinZoneBoundary(ax)
-
-          if plotFermiCrossection and dispersionGroupsDf is not None:
-            for _, group in dispersionGroupsDf:
-              colors = group[["P_yz", "P_zx", "P_xy"]].values
-              ax.scatter(group["kx"], group["ky"], marker="o", s=0.6, c=colors)
-
-          cbar = fig.colorbar(colormesh, ax=ax, location="right", shrink=0.7)
-          cbar.set_label(rowNames[2])
-
-          # Phase (bottom-right)
-          ax = axes[1, 1]
-          gridPhase = griddata(
-            kPoints,
-            np.arctan2(gammaKDf.iloc[:, columnIm], gammaKDf.iloc[:, columnRe]) / np.pi,
-            (kxGrid, kyGrid),
-            method="linear",
-            fill_value=0,
-          )
-          colormesh = ax.pcolormesh(kxGrid, kyGrid, gridPhase, cmap=cmapPhase, norm=PowerNorm(gamma=1.0))
-          ax.set_aspect("equal")
-          self.plotFirstBrillouinZoneBoundary(ax)
-
-          if plotFermiCrossection and dispersionGroupsDf is not None:
-            for _, group in dispersionGroupsDf:
-              colors = group[["P_yz", "P_zx", "P_xy"]].values
-              ax.scatter(group["kx"], group["ky"], marker="o", s=0.6, c=colors)
-
-          cbar = fig.colorbar(colormesh, ax=ax, location="right", shrink=0.7)
+        cbar = fig.colorbar(colormesh, ax=ax, location="right", shrink=0.7)
+        cbar.set_label(colorbarName)
+        # Set colorbar ticks for phase plots
+        if row == 1 and col == 1:
           cbar.set_ticks([-1, -0.5, 0, 0.5, 1])
-          cbar.set_label(rowNames[3])
 
-          fig.subplots_adjust(wspace=0.35, hspace=0.05, left=0.1, right=0.88, top=0.98, bottom=0.08)
-          filename = os.path.join(self.plotOutputPath, f"GammaKMap_i{iBand}_j{jBand}_band{band}_{postfix}.png")
-          fig.savefig(filename, bbox_inches="tight")
-          plt.close()
-          logger.info(f"Plotted Gamma(k) map for i_band = {iBand}, j_band = {jBand} band = {band}")
+    fig.subplots_adjust(wspace=0.35, hspace=0.05, left=0.1, right=0.88, top=0.98, bottom=0.08)
+    if show:
+      plt.show()
+    else:
+      filename = os.path.join(self.plotOutputPath, f"GammaKMap_{postfix}.png")
+      fig.savefig(filename, bbox_inches="tight")
+      plt.close()
+    logger.info(f"Plotted Gamma(k)")
 
   def plotGammaRealSpaceCouplings(self, gammaDf: pd.DataFrame, postfix: str = "") -> None:
     """Plot pairing amplitudes between consecutive neighbors on hexagonal lattice."""
     pass
+
+  def shiftCmap(self, cmap, fraction_shift=0.0, name="shifted"):
+    """Shift a colormap cyclically by `fraction_shift` (0.0 to 1.0)."""
+    N = 256
+    colors = cmap(np.linspace(0, 1, N))
+    shift = int(N * fraction_shift)
+    colors = np.roll(colors, shift=shift, axis=0)
+    return ListedColormap(colors, name=name)
 
   """ ---------------------------------------------------------------------------------- """
   """ ---------------------------- Private methods ------------------------------------- """
@@ -796,11 +761,3 @@ class DispersionPlotter:
     ax.text(*(v3 + np.array([0.0, -0.1])), r"$xy$", color="black", ha="center", va="bottom", fontsize=28)
 
     ax.axis("off")
-
-  def __shiftCmap(self, cmap, fraction_shift=0.0, name="shifted"):
-    """Shift a colormap cyclically by `fraction_shift` (0.0 to 1.0)."""
-    N = 256
-    colors = cmap(np.linspace(0, 1, N))
-    shift = int(N * fraction_shift)
-    colors = np.roll(colors, shift=shift, axis=0)
-    return ListedColormap(colors, name=name)

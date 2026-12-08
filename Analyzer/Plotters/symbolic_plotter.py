@@ -21,8 +21,10 @@
 # https://arxiv.org/abs/2508.05075
 
 
+import colorcet as cc
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import ListedColormap
 
 from Analyzer.Plotters.dispersion_plotter import DispersionPlotter
 
@@ -67,8 +69,8 @@ def plot_matrix_mozaique_k_space(matrix_func, dim: int, N: int = 100):
 def plot_matrix_elem_map_k_space(matrix_func, i_band: int, j_band: int, N: int = 100):
   heatmap = np.zeros((N, N), dtype=np.complex128)
 
-  kx_tab = np.linspace(-5, 5, N)
-  ky_tab = np.linspace(-5, 5, N)
+  kx_tab = np.linspace(-2.5, 2.5, N)
+  ky_tab = np.linspace(-2.5, 2.5, N)
 
   for i, kx in enumerate(kx_tab):
     for j, ky in enumerate(ky_tab):
@@ -77,16 +79,25 @@ def plot_matrix_elem_map_k_space(matrix_func, i_band: int, j_band: int, N: int =
       heatmap[i, j] = matrix_elem
 
   dispersionPlotter = DispersionPlotter("./")
-  fig = plt.figure()
-  c = plt.pcolormesh(kx_tab, ky_tab, np.abs(heatmap), cmap="cool")
-  cbar = fig.colorbar(c, ax=plt.gca(), location="right", shrink=0.9)
-  dispersionPlotter.plotFirstBrillouinZoneBoundary()
-  plt.show()
+  cmapPhase = dispersionPlotter.shiftCmap(cc.cm.cyclic_tritanopic_cwrk_40_100_c20, -0.75)
+  cmapAbs = "Greys"
 
-  fig = plt.figure()
-  c = plt.pcolormesh(kx_tab, ky_tab, np.arctan2(heatmap.imag, heatmap.real) / np.pi, cmap="hsv")
-  cbar = fig.colorbar(c, ax=plt.gca(), location="right", shrink=0.9)
-  dispersionPlotter.plotFirstBrillouinZoneBoundary()
+  fig, (axAbs, axIm) = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
+  axAbs.set_xlabel(r"$k_x~(\tilde{a}^{-1})$")
+  axIm.set_xlabel(r"$k_x~(\tilde{a}^{-1})$")
+  axAbs.set_ylabel(r"$k_y~(\tilde{a}^{-1})$")
+
+  c = axAbs.pcolormesh(kx_tab, ky_tab, np.abs(heatmap), cmap=cmapAbs)
+  dispersionPlotter.plotFirstBrillouinZoneBoundary(ax=axAbs)
+  axAbs.set_aspect("equal")
+  cbar = fig.colorbar(c, ax=axAbs, location="right", shrink=0.9)
+
+  c = axIm.pcolormesh(kx_tab, ky_tab, np.arctan2(heatmap.imag, heatmap.real) / np.pi, cmap=cmapPhase)
+  dispersionPlotter.plotFirstBrillouinZoneBoundary(ax=axIm)
+  axIm.set_aspect("equal")
+  cbar = fig.colorbar(c, ax=axIm, location="right", shrink=0.9)
+  cbar.set_ticks([-1.0, -0.5, 0, 0.5, 1.0])
+
   plt.show()
 
 
